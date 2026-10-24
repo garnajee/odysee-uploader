@@ -1,4 +1,4 @@
-"""Tests des manifestes, paquets ZIP et états du mode OdyseeSync."""
+"""Tests for manifests, ZIP packages, and OdyseeSync mode state."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class PackageManifestTests(unittest.TestCase):
 
     def test_missing_file_raises(self) -> None:
         with self.assertRaises(PackageError):
-            PackageManifest.build([Path("/chemin/inexistant.mp4")], "2.0.0")
+            PackageManifest.build([Path("/nonexistent/path/video.mp4")], "2.0.0")
 
 
 class MediaPackageTests(unittest.TestCase):
@@ -75,7 +75,7 @@ class MediaPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             video = root / "video.mp4"
-            video.write_bytes(b"contenu original")
+            video.write_bytes(b"original content")
             valid_zip = root / "valid.zip"
             tampered_zip = root / "tampered.zip"
             MediaPackage.create([video], valid_zip, "2.0.0")
@@ -93,7 +93,7 @@ class MediaPackageTests(unittest.TestCase):
 
     def test_missing_zip_is_rejected(self) -> None:
         with self.assertRaises(PackageError):
-            MediaPackage.validate(Path("/chemin/inexistant/package.zip"))
+            MediaPackage.validate(Path("/nonexistent/path/package.zip"))
 
 
 class UploadStateStoreTests(unittest.TestCase):

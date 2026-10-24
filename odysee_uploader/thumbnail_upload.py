@@ -1,8 +1,8 @@
-"""Envoi d'une vignette locale au service utilisé par le frontend Odysee.
+"""Upload a local thumbnail to the service used by the Odysee frontend.
 
-Le service ``thumbs.odycdn.com/upload`` attend un ``multipart/form-data`` avec
-un champ fichier nommé ``file-input`` et un champ ``upload=Upload``. La limite
-observée est de 5 Mio.
+The ``thumbs.odycdn.com/upload`` service expects a ``multipart/form-data``
+request with a file field named ``file-input`` and an ``upload=Upload`` field.
+The observed size limit is 5 MiB.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from .util import format_bytes
 
 
 class ThumbnailUploader:
-    """Téléverse une image et retourne son URL publique."""
+    """Upload an image and return its public URL."""
 
     def __init__(
         self,
@@ -39,18 +39,18 @@ class ThumbnailUploader:
 
     def upload(self, path: Path) -> str:
         if not path.is_file():
-            raise OdyseeUploaderError("vignette introuvable : %s" % path)
+            raise OdyseeUploaderError("thumbnail not found: %s" % path)
         size = path.stat().st_size
         if size <= 0:
-            raise OdyseeUploaderError("vignette vide : %s" % path)
+            raise OdyseeUploaderError("empty thumbnail: %s" % path)
         if size > MAX_THUMBNAIL_SIZE:
             raise OdyseeUploaderError(
-                "vignette de %s supérieure à la limite de %s"
+                "thumbnail size %s exceeds the %s limit"
                 % (format_bytes(size), format_bytes(MAX_THUMBNAIL_SIZE))
             )
 
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        boundary = "----odysee-tus-%s" % os.urandom(16).hex()
+        boundary = "----odysee-upload-%s" % os.urandom(16).hex()
 
         body = bytearray()
         body.extend(("--%s\r\n" % boundary).encode("ascii"))
@@ -85,7 +85,7 @@ class ThumbnailUploader:
         )
         if response.status < 200 or response.status >= 300:
             raise OdyseeUploaderError(
-                "upload de la vignette refusé (HTTP %d) : %s"
+                "thumbnail upload rejected (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -96,20 +96,20 @@ class ThumbnailUploader:
             payload = json.loads(response.body.decode("utf-8"))
         except Exception as exc:
             raise OdyseeUploaderError(
-                "réponse inattendue du service de vignettes"
+                "unexpected response from the thumbnail service"
             ) from exc
         if not isinstance(payload, dict):
-            raise OdyseeUploaderError("réponse inattendue du service de vignettes")
+            raise OdyseeUploaderError("unexpected response from the thumbnail service")
         if str(payload.get("type") or "").lower() != "success":
             raise OdyseeUploaderError(
-                "upload de la vignette échoué : %s"
+                "thumbnail upload failed: %s"
                 % (payload.get("message") or payload.get("error") or payload)
             )
 
         url = str(payload.get("message") or payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
             raise OdyseeUploaderError(
-                "le service de vignettes n'a pas renvoyé d'URL valide"
+                "the thumbnail service did not return a valid URL"
             )
         return url
 

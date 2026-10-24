@@ -1,4 +1,4 @@
-"""Tests de configuration, profils et fichiers .env."""
+"""Tests for configuration, profiles, and .env files."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class DeepMergeTests(unittest.TestCase):
         self.assertEqual(merged["upload"]["tags"], ["c"])
         self.assertEqual(merged["common"]["telegram_url"], "https://t.me/a")
         self.assertEqual(merged["common"]["odysee_url"], "https://odysee.com/@a")
-        # Les entrées d'origine ne sont pas mutées.
+        # The original entries are not mutated.
         self.assertEqual(base["upload"]["channel"], "principale")
         self.assertEqual(base["upload"]["tags"], ["a", "b"])
 

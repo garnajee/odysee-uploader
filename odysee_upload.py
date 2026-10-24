@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Publie une vidéo MP4 sur Odysee (TUS + stream_create).
+"""Publish an MP4 video to Odysee (TUS + stream_create).
 
-Ce point d'entrée reste volontairement mince : toute la logique est dans
+This entry point is intentionally thin: all logic lives in
 ``odysee_uploader``.
 
-Exemple :
-    python3 odysee_tus_upload.py video.mp4 --metadata video.upload.json
+Example:
+    python3 odysee_upload.py video.mp4 --metadata video.upload.json
 """
 
 from __future__ import annotations

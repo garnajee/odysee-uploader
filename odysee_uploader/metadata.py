@@ -1,13 +1,13 @@
-"""Construction des métadonnées d'un claim Odysee.
+"""Build metadata for an Odysee claim.
 
-Ce module ne touche ni au réseau ni à ffmpeg. Il transforme :
+This module touches neither the network nor ffmpeg. It converts:
 
-- un nom de fichier et un profil ``config.toml`` en titre lisible ;
-- la description du profil et le template ``[common]`` en description finale ;
-- les valeurs de configuration en licence, dépôt, tags et nom de claim ;
-- le chemin de vignette en chemin absolu vérifié.
+- a file name and a ``config.toml`` profile into a human-readable title;
+- the profile description and the ``[common]`` template into a final description;
+- configuration values into license, bid, tags, and claim name;
+- the thumbnail path into an absolute, verified path.
 
-Le résultat est un :class:`UploadMetadata`, sérialisé en JSON par
+The result is an :class:`UploadMetadata` object, serialized to JSON by
 :mod:`odysee_uploader.preparation`.
 """
 
@@ -31,18 +31,18 @@ from .errors import ConfigurationError, MetadataError
 from .util import utc_now_iso
 
 # ---------------------------------------------------------------------------
-# Titre
+# Title
 # ---------------------------------------------------------------------------
 
 
 class TitleFormatter:
-    """Reproduit la logique de titre de l'ancien ``odysee-uploader``.
+    """Reproduce the title logic of the old ``odysee-uploader``.
 
-    Trois formats sont reconnus en plus du cas CPVA :
+    Three formats are recognized in addition to the CPVA case:
 
-    - ``<identifier><titre>.SxxExx.jj.mm.aaaa`` ;
-    - ``<identifier>SxxExx.jj.mm.aaaa`` ;
-    - tout autre nom, nettoyé et mis en forme.
+    - ``<identifier><title>.SxxExx.dd.mm.yyyy``;
+    - ``<identifier>SxxExx.dd.mm.yyyy``;
+    - any other name, cleaned up and formatted.
     """
 
     _CPVA_DATE = re.compile(r"(\d{2}[-.]\d{2}[-.]\d{4})")
@@ -63,7 +63,7 @@ class TitleFormatter:
         return "%s | %s" % (title, suffix) if suffix else title
 
     def format(self, base_name: str, profile_key: str, profile: dict[str, Any]) -> str:
-        pretty_name = str(profile.get("pretty_name") or profile_key.title() or "Vidéo")
+        pretty_name = str(profile.get("pretty_name") or profile_key.title() or "Video")
         channel_suffix = self._channel_suffix(profile)
 
         if profile_key.lower() == "cpva":
@@ -114,7 +114,7 @@ class TitleFormatter:
                 channel_suffix,
             )
 
-        warn("format de nom inconnu pour %r, utilisation du titre par défaut" % base_name)
+        warn("unknown name format for %r, using the default title" % base_name)
         fallback = re.sub(r"[-._]+", " ", base_name).strip().title()
         return self._append_channel_suffix(fallback, channel_suffix)
 
@@ -125,7 +125,7 @@ class TitleFormatter:
 
 
 class DescriptionRenderer:
-    """Remplace les variables ``{nom}`` d'un template de description."""
+    """Replace the ``{name}`` variables in a description template."""
 
     _TOKEN = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
@@ -147,49 +147,49 @@ class DescriptionRenderer:
 
         rendered = self._TOKEN.sub(replace, self.template)
         if missing:
-            warn("variables absentes de [common] : %s" % ", ".join(sorted(set(missing))))
+            warn("variables missing from [common]: %s" % ", ".join(sorted(set(missing))))
         return rendered.strip()
 
 
 # ---------------------------------------------------------------------------
-# Noms de claim
+# Claim names
 # ---------------------------------------------------------------------------
 
 
 class ClaimName:
-    """Normalise et valide un nom de claim Odysee (1 à 40 caractères)."""
+    """Normalize and validate an Odysee claim name (1 to 40 characters)."""
 
     PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
     @classmethod
     def normalize(cls, value: str) -> str:
-        """Transforme un texte libre en slug de claim stable."""
+        """Turn free-form text into a stable claim slug."""
         text = unicodedata.normalize("NFKD", value or "")
         text = text.encode("ascii", "ignore").decode("ascii").lower()
         text = re.sub(r"[^a-z0-9]+", "-", text)
         text = re.sub(r"-{2,}", "-", text).strip("-")
         name = text[:40].strip("-") or "video"
         if text and len(text) > 40:
-            warn("nom de claim tronqué à 40 caractères : %s" % name)
+            warn("claim name truncated to 40 characters: %s" % name)
         return name
 
     @classmethod
     def validate(cls, name: str) -> str:
         if not cls.PATTERN.fullmatch(name or ""):
             raise MetadataError(
-                "nom de claim invalide %r : utilisez 1 à 40 caractères "
-                "minuscules (a-z, 0-9, tirets), sans tiret initial" % name
+                "invalid claim name %r: use 1 to 40 lowercase characters "
+                "(a-z, 0-9, hyphens), without a leading hyphen" % name
             )
         return name
 
 
 # ---------------------------------------------------------------------------
-# Licences, dépôts et tags
+# Licenses, bids, and tags
 # ---------------------------------------------------------------------------
 
 
 class LicenseMapper:
-    """Convertit les valeurs usuelles de ``config.toml`` en licence Odysee."""
+    """Convert common ``config.toml`` values into an Odysee license."""
 
     _MAPPING = {
         "creativecommons": "Creative Commons Attribution 4.0 International",
@@ -216,24 +216,24 @@ class LicenseMapper:
 
 
 class BidNormalizer:
-    """Valide un dépôt/bid et le formate avec 8 décimales."""
+    """Validate a bid and format it with 8 decimal places."""
 
     @staticmethod
-    def normalize(value: Any, label: str = "dépôt") -> str:
+    def normalize(value: Any, label: str = "bid") -> str:
         try:
             amount = Decimal(str(value))
         except (InvalidOperation, ValueError) as exc:
-            raise MetadataError("%s invalide : %r" % (label, value)) from exc
+            raise MetadataError("invalid %s: %r" % (label, value)) from exc
         if amount <= 0:
-            raise MetadataError("le %s doit être strictement positif" % label)
+            raise MetadataError("the %s must be strictly positive" % label)
         try:
             return format(amount.quantize(Decimal("0.00000001")), "f")
         except InvalidOperation as exc:
-            raise MetadataError("%s invalide : %r" % (label, value)) from exc
+            raise MetadataError("invalid %s: %r" % (label, value)) from exc
 
 
 class TagList:
-    """Parse et fusionne des tags sans doublon, en conservant l'ordre."""
+    """Parse and merge tags without duplicates, preserving order."""
 
     @staticmethod
     def parse(value: Any) -> list[str]:
@@ -265,7 +265,7 @@ class TagList:
 
 
 def metadata_languages(metadata: dict[str, Any]) -> list[str]:
-    """Extrait la liste de langues d'un JSON de préparation."""
+    """Extract the language list from a preparation JSON file."""
     raw = metadata.get("languages")
     if isinstance(raw, list):
         languages = [str(item).strip() for item in raw if str(item).strip()]
@@ -276,12 +276,12 @@ def metadata_languages(metadata: dict[str, Any]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Vignette locale
+# Local thumbnail
 # ---------------------------------------------------------------------------
 
 
 class LocalThumbnailResolver:
-    """Résout le chemin d'une vignette locale à partir de ``[files]``."""
+    """Resolve a local thumbnail path from ``[files]``."""
 
     def __init__(
         self,
@@ -316,20 +316,20 @@ class LocalThumbnailResolver:
                 return str(candidate.resolve())
 
         warn(
-            "vignette introuvable : %s (chemins testés : %s)"
+            "thumbnail not found: %s (tested paths: %s)"
             % (raw, ", ".join(str(item) for item in candidates))
         )
         return ""
 
 
 # ---------------------------------------------------------------------------
-# Métadonnées de préparation
+# Preparation metadata
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class MetadataOverrides:
-    """Surcharges de métadonnées fournies par la ligne de commande."""
+    """Metadata overrides supplied on the command line."""
 
     profile: str | None = None
     require_profile: bool = False
@@ -346,7 +346,7 @@ class MetadataOverrides:
 
 @dataclass
 class UploadMetadata:
-    """Contenu du fichier ``<video>.upload.json``."""
+    """Contents of the ``<video>.upload.json`` file."""
 
     schema: int
     generated_at: str
@@ -377,7 +377,7 @@ class UploadMetadata:
     config: str
 
     def to_dict(self) -> dict[str, Any]:
-        """Sérialise dans l'ordre stable attendu par le mode publication."""
+        """Serialize in the stable order expected by publish mode."""
         return {
             "schema": self.schema,
             "generated_at": self.generated_at,
@@ -410,7 +410,7 @@ class UploadMetadata:
 
 
 class UploadMetadataBuilder:
-    """Assemble les métadonnées à partir du fichier source et du profil."""
+    """Assemble metadata from the source file and the profile."""
 
     def __init__(
         self,
@@ -437,10 +437,10 @@ class UploadMetadataBuilder:
         if not match.matched:
             if overrides.require_profile:
                 raise ConfigurationError(
-                    "aucun profil ne correspond à %r. Identifiants disponibles : %s"
+                    "no profile matches %r. Available identifiers: %s"
                     % (source.name, registry.available_identifiers())
                 )
-            warn("aucun profil pour %r : préparation générique" % source.name)
+            warn("no profile for %r: generic preparation" % source.name)
 
         profile_key = match.key
         profile = match.data
@@ -492,8 +492,8 @@ class UploadMetadataBuilder:
 
         if upload_config.get("price"):
             warn(
-                "price=true n'est pas géré par le mode publication actuel ; "
-                "le claim sera publié sans paywall"
+                "price=true is not supported by the current publish mode; "
+                "the claim will be published without a paywall"
             )
 
         thumbnail_value = (

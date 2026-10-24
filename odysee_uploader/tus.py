@@ -1,14 +1,14 @@
-"""Implémentation minimale du protocole TUS.
+"""Minimal implementation of the TUS protocol.
 
-Compatible avec le service ``uploads-v4`` d'Odysee et avec Receptacle :
+Compatible with the Odysee ``uploads-v4`` service and with Receptacle:
 
-- ``OPTIONS`` pour découvrir les capabilities ;
-- ``POST`` pour créer un upload ;
-- ``PATCH`` pour envoyer des blocs ;
-- ``HEAD`` pour reprendre et vérifier un upload.
+- ``OPTIONS`` to discover capabilities;
+- ``POST`` to create an upload;
+- ``PATCH`` to send chunks;
+- ``HEAD`` to resume and verify an upload.
 
-La reprise se fait toujours à l'offset retourné par le serveur, jamais à partir
-d'une estimation locale.
+Resume always starts at the offset returned by the server, never at a local
+estimate.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from .http import HttpClient
 
 
 # ---------------------------------------------------------------------------
-# Métadonnées TUS
+# TUS metadata
 # ---------------------------------------------------------------------------
 
 
@@ -47,12 +47,12 @@ def _b64(value: str) -> str:
 
 
 def encode_tus_metadata(metadata: dict[str, str]) -> str:
-    """Encode ``Upload-Metadata`` au format ``clé base64(valeur),...``."""
+    """Encode ``Upload-Metadata`` as ``key base64(value),...``."""
     return ",".join("%s %s" % (key, _b64(value)) for key, value in metadata.items())
 
 
 def decode_tus_metadata(value: str) -> dict[str, str]:
-    """Décode l'en-tête ``Upload-Metadata`` d'une réponse TUS."""
+    """Decode the ``Upload-Metadata`` header from a TUS response."""
     result: dict[str, str] = {}
     if not value:
         return result
@@ -73,15 +73,15 @@ def decode_tus_metadata(value: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Corps de requête borné
+# Bounded request body
 # ---------------------------------------------------------------------------
 
 
 class FileSlice:
-    """Vue bornée sur un fichier, avec callback de progression.
+    """Bounded view over a file, with a progress callback.
 
-    Le corps envoyé à ``http.client`` ne lit jamais au-delà de la taille du
-    chunk, même si la connexion redemande des données.
+    The body sent to ``http.client`` never reads beyond the chunk size, even if
+    the connection asks for more data.
     """
 
     def __init__(
@@ -105,8 +105,7 @@ class FileSlice:
         data = self.fileobj.read(size)
         if not data:
             raise OdyseeUploaderError(
-                "fin de fichier prématurée : %d octets encore attendus"
-                % self.remaining
+                "premature end of file: %d bytes still expected" % self.remaining
             )
         self.remaining -= len(data)
         self.sent += len(data)
@@ -116,12 +115,12 @@ class FileSlice:
 
 
 # ---------------------------------------------------------------------------
-# Client TUS
+# TUS client
 # ---------------------------------------------------------------------------
 
 
 class TusClient:
-    """Client TUS sans état, paramétré pour un serveur donné."""
+    """Stateless TUS client configured for a given server."""
 
     def __init__(
         self,
@@ -152,7 +151,7 @@ class TusClient:
         return headers
 
     def check_server(self) -> tuple[list[str], int | None]:
-        """Interroge ``OPTIONS`` et met les capabilities en cache."""
+        """Query ``OPTIONS`` and cache the capabilities."""
         if self._server_info is not None:
             return self._server_info
 
@@ -164,7 +163,7 @@ class TusClient:
         )
         if response.status not in (200, 204):
             raise HttpError(
-                "OPTIONS TUS a échoué (HTTP %d)" % response.status,
+                "TUS OPTIONS failed (HTTP %d)" % response.status,
                 response.status,
                 response.body,
                 response.headers,
@@ -186,11 +185,11 @@ class TusClient:
         return self._server_info
 
     def create(self, size: int, metadata: dict[str, str]) -> str:
-        """Crée un upload et retourne son URL absolue."""
+        """Create an upload and return its absolute URL."""
         extensions, _ = self.check_server()
         if extensions and "creation" not in extensions:
             raise OdyseeUploaderError(
-                "le serveur TUS n'annonce pas l'extension 'creation'"
+                "the TUS server does not advertise the 'creation' extension"
             )
 
         headers = self._headers(
@@ -215,7 +214,7 @@ class TusClient:
                     location = response.headers.get("location")
                     if not location:
                         raise HttpError(
-                            "création TUS sans en-tête Location",
+                            "TUS creation response without a Location header",
                             response.status,
                             response.body,
                             response.headers,
@@ -223,7 +222,7 @@ class TusClient:
                     return urllib.parse.urljoin(self.base_url, location)
                 if response.status in (401, 403):
                     raise AuthenticationError(
-                        "création TUS refusée (HTTP %d) : %s"
+                        "TUS creation denied (HTTP %d): %s"
                         % (
                             response.status,
                             response.body.decode("utf-8", "replace"),
@@ -231,7 +230,7 @@ class TusClient:
                     )
                 if response.status in (409, 423, 429) or response.status >= 500:
                     last_error = RetryableHttpError(
-                        "création TUS temporairement refusée (HTTP %d)"
+                        "TUS creation temporarily refused (HTTP %d)"
                         % response.status,
                         response.status,
                         response.body,
@@ -239,7 +238,7 @@ class TusClient:
                     )
                 else:
                     raise HttpError(
-                        "création TUS échouée (HTTP %d) : %s"
+                        "TUS creation failed (HTTP %d): %s"
                         % (
                             response.status,
                             response.body.decode("utf-8", "replace"),
@@ -253,12 +252,12 @@ class TusClient:
             if attempt + 1 < MAX_CREATE_ATTEMPTS:
                 time.sleep(0.5 * (attempt + 1))
 
-        raise OdyseeUploaderError("création TUS impossible : %s" % last_error)
+        raise OdyseeUploaderError("TUS creation failed: %s" % last_error)
 
     def head(
         self, upload_url: str
     ) -> tuple[int, int | None, dict[str, str], dict[str, str]]:
-        """Retourne offset, longueur, métadonnées et en-têtes d'un upload."""
+        """Return the offset, length, metadata, and headers of an upload."""
         response = self.http.request(
             "HEAD",
             upload_url,
@@ -267,11 +266,11 @@ class TusClient:
         )
         if response.status in (403, 404, 410):
             raise UploadNotFoundError(
-                "upload TUS introuvable (HTTP %d)" % response.status
+                "TUS upload not found (HTTP %d)" % response.status
             )
         if response.status != 200:
             raise HttpError(
-                "HEAD TUS échoué (HTTP %d) : %s"
+                "TUS HEAD failed (HTTP %d): %s"
                 % (response.status, response.body.decode("utf-8", "replace")),
                 response.status,
                 response.body,
@@ -281,7 +280,7 @@ class TusClient:
         raw_offset = response.headers.get("upload-offset")
         if raw_offset is None:
             raise HttpError(
-                "HEAD TUS sans Upload-Offset",
+                "TUS HEAD response without Upload-Offset",
                 response.status,
                 response.body,
                 response.headers,
@@ -289,7 +288,7 @@ class TusClient:
         try:
             offset = int(raw_offset)
         except ValueError as exc:
-            raise HttpError("Upload-Offset invalide : %r" % raw_offset) from exc
+            raise HttpError("invalid Upload-Offset: %r" % raw_offset) from exc
 
         raw_length = response.headers.get("upload-length")
         length: int | None = None
@@ -297,7 +296,7 @@ class TusClient:
             try:
                 length = int(raw_length)
             except ValueError as exc:
-                raise HttpError("Upload-Length invalide : %r" % raw_length) from exc
+                raise HttpError("invalid Upload-Length: %r" % raw_length) from exc
 
         metadata = decode_tus_metadata(response.headers.get("upload-metadata", ""))
         return offset, length, metadata, response.headers
@@ -310,7 +309,7 @@ class TusClient:
         fileobj: Any,
         progress: Callable[[int], None] | None = None,
     ) -> int | None:
-        """Envoie un bloc et retourne le nouvel offset annoncé, s'il existe."""
+        """Send a chunk and return the new offset announced, if any."""
         fileobj.seek(offset)
         body = FileSlice(fileobj, chunk_len, callback=progress, base_offset=offset)
         headers = self._headers(
@@ -329,24 +328,24 @@ class TusClient:
                 timeout=self.timeout,
             )
         except (OSError, http.client.HTTPException) as exc:
-            raise RetryableHttpError("PATCH TUS interrompu : %s" % exc) from exc
+            raise RetryableHttpError("TUS PATCH interrupted: %s" % exc) from exc
 
         if response.status in (403, 404, 410):
             raise UploadNotFoundError(
-                "upload TUS introuvable (HTTP %d)" % response.status
+                "TUS upload not found (HTTP %d)" % response.status
             )
         if response.status == 401:
-            raise AuthenticationError("PATCH TUS non autorisé (HTTP 401)")
+            raise AuthenticationError("TUS PATCH unauthorized (HTTP 401)")
         if response.status in (409, 423, 429) or response.status >= 500:
             raise RetryableHttpError(
-                "PATCH TUS temporairement refusé (HTTP %d)" % response.status,
+                "TUS PATCH temporarily refused (HTTP %d)" % response.status,
                 response.status,
                 response.body,
                 response.headers,
             )
         if response.status not in (200, 204):
             raise HttpError(
-                "PATCH TUS échoué (HTTP %d) : %s"
+                "TUS PATCH failed (HTTP %d): %s"
                 % (response.status, response.body.decode("utf-8", "replace")),
                 response.status,
                 response.body,
@@ -360,17 +359,17 @@ class TusClient:
             return int(raw_offset)
         except ValueError as exc:
             raise HttpError(
-                "Upload-Offset de réponse invalide : %r" % raw_offset
+                "invalid Upload-Offset in response: %r" % raw_offset
             ) from exc
 
 
 # ---------------------------------------------------------------------------
-# Envoi avec reprise
+# Upload with resume
 # ---------------------------------------------------------------------------
 
 
 class TusUploader:
-    """Envoie un fichier complet par chunks, avec reprise et vérification."""
+    """Upload a complete file in chunks, with resume and verification."""
 
     def __init__(
         self,
@@ -389,16 +388,16 @@ class TusUploader:
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         progress: Callable[[int], None] | None = None,
     ) -> None:
-        """Envoie ``path`` jusqu'à la taille ``size`` annoncée au serveur."""
+        """Send ``path`` up to the ``size`` announced to the server."""
         offset, remote_length, remote_metadata, _ = self.client.head(upload_url)
         if remote_length is not None and remote_length != size:
             raise OdyseeUploaderError(
-                "taille distante %d != taille locale %d" % (remote_length, size)
+                "remote size %d != local size %d" % (remote_length, size)
             )
         remote_checksum = str(remote_metadata.get("checksum_sha256", "")).lower()
         if remote_checksum and remote_checksum != checksum.lower():
             raise OdyseeUploaderError(
-                "checksum distant %s != checksum local %s"
+                "remote checksum %s != local checksum %s"
                 % (remote_checksum, checksum.lower())
             )
 
@@ -419,11 +418,11 @@ class TusUploader:
                             new_offset, _, _, _ = self.client.head(upload_url)
                         if new_offset < offset:
                             raise RetryableHttpError(
-                                "offset TUS en recul : %d -> %d" % (offset, new_offset)
+                                "TUS offset moved backwards: %d -> %d" % (offset, new_offset)
                             )
                         if new_offset > size:
                             raise OdyseeUploaderError(
-                                "offset TUS %d supérieur à la taille %d"
+                                "TUS offset %d is greater than size %d"
                                 % (new_offset, size)
                             )
                         offset = new_offset
@@ -432,16 +431,16 @@ class TusUploader:
                         attempt += 1
                         if attempt >= self.max_attempts:
                             raise OdyseeUploaderError(
-                                "échec après %d tentatives : %s"
+                                "failed after %d attempts: %s"
                                 % (self.max_attempts, exc)
                             ) from exc
                         delay = min(30.0, 2.0 * (2 ** (attempt - 1)))
                         info(
-                            "\n  ! %s ; nouvelle tentative dans %.0fs (%d/%d)"
+                            "\n  ! %s; retrying in %.0fs (%d/%d)"
                             % (exc, delay, attempt, self.max_attempts)
                         )
                         time.sleep(delay)
-                        # Le serveur a peut-être accepté tout ou partie du chunk.
+                        # The server may have accepted all or part of the chunk.
                         offset, _, _, _ = self.client.head(upload_url)
                         if offset >= size:
                             break
@@ -449,32 +448,32 @@ class TusUploader:
         final_offset, final_length, final_metadata, _ = self.client.head(upload_url)
         if final_length is not None and final_length != size:
             raise OdyseeUploaderError(
-                "vérification finale : taille distante %d != %d"
+                "final verification: remote size %d != %d"
                 % (final_length, size)
             )
         if final_offset != size:
             raise OdyseeUploaderError(
-                "vérification finale : offset distant %d != %d" % (final_offset, size)
+                "final verification: remote offset %d != %d" % (final_offset, size)
             )
         final_checksum = str(final_metadata.get("checksum_sha256", "")).lower()
         if final_checksum and final_checksum != checksum.lower():
             raise OdyseeUploaderError(
-                "vérification finale : checksum distant %s != %s"
+                "final verification: remote checksum %s != %s"
                 % (final_checksum, checksum.lower())
             )
 
 
 # ---------------------------------------------------------------------------
-# URL
+# URLs
 # ---------------------------------------------------------------------------
 
 
 def normalize_tus_url(value: str) -> str:
-    """Normalise l'URL de base TUS (chemin ``/uploads/`` terminé par ``/``)."""
+    """Normalize the TUS base URL (``/uploads/`` path ending with ``/``)."""
     value = value.strip()
     parsed = urllib.parse.urlsplit(value)
     if not parsed.scheme:
-        raise OdyseeUploaderError("URL TUS invalide : %s" % value)
+        raise OdyseeUploaderError("invalid TUS URL: %s" % value)
     path = parsed.path or "/"
     if path == "/":
         path = "/uploads/"
@@ -486,23 +485,23 @@ def normalize_tus_url(value: str) -> str:
 
 
 def normalize_receptacle_url(value: str) -> str:
-    """Normalise l'URL Receptacle en ajoutant le suffixe ``/v1``."""
+    """Normalize the Receptacle URL by appending the ``/v1`` suffix."""
     value = value.strip().rstrip("/")
     parsed = urllib.parse.urlsplit(value)
     if not parsed.scheme:
-        raise OdyseeUploaderError("URL Receptacle invalide : %s" % value)
+        raise OdyseeUploaderError("invalid Receptacle URL: %s" % value)
     if not parsed.path.endswith("/v1"):
         value += "/v1"
     return value
 
 
 def remote_id_from_url(upload_url: str) -> str:
-    """Extrait l'identifiant d'upload de la dernière composante de l'URL."""
+    """Extract the upload identifier from the last URL path component."""
     path = urllib.parse.urlsplit(upload_url).path.rstrip("/")
     remote_id = path.rsplit("/", 1)[-1]
     if not remote_id:
         raise OdyseeUploaderError(
-            "impossible d'extraire le remote_id de %s" % upload_url
+            "cannot extract remote_id from %s" % upload_url
         )
     return urllib.parse.unquote(remote_id)
 

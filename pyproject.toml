@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "odysee-uploader"
 version = "2.0.0"
-description = "Préparation et publication de vidéos sur Odysee (TUS + stream_create)"
+description = "Prepare and publish videos to Odysee (TUS + stream_create)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

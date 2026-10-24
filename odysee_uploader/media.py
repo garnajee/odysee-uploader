@@ -1,13 +1,13 @@
-"""Inspection et conversion des vidéos avec ffprobe/ffmpeg.
+"""Inspect and convert videos with ffprobe/ffmpeg.
 
-La règle métier est simple : Odysee ne doit recevoir qu'un MP4 lisible par les
-navigateurs (H.264 + AAC + ``yuv420p``). Le module :
+The business rule is simple: Odysee must receive only an MP4 that browsers can
+play (H.264 + AAC + ``yuv420p``). The module:
 
-1. inspecte les flux avec ``ffprobe`` ;
-2. réutilise un MP4 déjà compatible ;
-3. remuxe avec ``-c copy`` quand les codecs sont compatibles ;
-4. transcode en H.264/AAC dans les autres cas ;
-5. vérifie systématiquement le fichier produit.
+1. inspects streams with ``ffprobe``;
+2. reuses an already compatible MP4;
+3. remuxes with ``-c copy`` when the codecs are compatible;
+4. transcodes to H.264/AAC otherwise;
+5. always verifies the produced file.
 """
 
 from __future__ import annotations
@@ -29,17 +29,17 @@ from .constants import (
 from .errors import MediaError
 
 # ---------------------------------------------------------------------------
-# Compatibilité des flux
+# Stream compatibility
 # ---------------------------------------------------------------------------
 
 
 def is_mp4_container(probe: dict[str, Any]) -> bool:
-    """Indique si le conteneur détecté est MP4/MOV."""
+    """Return whether the detected container is MP4/MOV."""
     return "mp4" in str(probe.get("format_name") or "").lower()
 
 
 def is_browser_compatible(probe: dict[str, Any], suffix: str) -> bool:
-    """Vérifie qu'un fichier est directement lisible dans un navigateur."""
+    """Check whether a file can be played directly in a browser."""
     video = probe.get("video") or {}
     audio = probe.get("audio")
     video_codec = str(video.get("codec_name") or "").lower()
@@ -58,7 +58,7 @@ def is_browser_compatible(probe: dict[str, Any], suffix: str) -> bool:
 
 
 def can_remux(probe: dict[str, Any]) -> bool:
-    """Indique si les flux peuvent être copiés dans un MP4 sans réencodage."""
+    """Return whether the streams can be copied into MP4 without re-encoding."""
     video = probe.get("video") or {}
     audio = probe.get("audio")
     video_codec = str(video.get("codec_name") or "").lower()
@@ -75,7 +75,7 @@ def can_remux(probe: dict[str, Any]) -> bool:
 
 
 def map_stream_args(probe: dict[str, Any]) -> list[str]:
-    """Mappe uniquement la première piste vidéo et la première piste audio."""
+    """Map only the first video stream and the first audio stream."""
     video = probe.get("video") or {}
     audio = probe.get("audio") or {}
     args: list[str] = []
@@ -87,7 +87,7 @@ def map_stream_args(probe: dict[str, Any]) -> list[str]:
 
 
 def paths_equal(first: Path, second: Path) -> bool:
-    """Compare deux chemins, y compris via inode lorsque les fichiers existent."""
+    """Compare two paths, including by inode when the files exist."""
     if first == second:
         return True
     try:
@@ -97,23 +97,23 @@ def paths_equal(first: Path, second: Path) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Outils externes
+# External tools
 # ---------------------------------------------------------------------------
 
 
 class BinaryLocator:
-    """Résout le chemin d'un exécutable et produit un message utile."""
+    """Resolve an executable path and produce a helpful message."""
 
     @staticmethod
     def find(command: str, label: str | None = None) -> str:
         resolved = shutil.which(command)
         if not resolved:
-            raise MediaError("%s introuvable : installez ffmpeg" % (label or command))
+            raise MediaError("%s not found: install ffmpeg" % (label or command))
         return resolved
 
 
 class MediaProbe:
-    """Client ffprobe minimal, spécialisé dans les flux audio/vidéo."""
+    """Minimal ffprobe client specialized in audio/video streams."""
 
     def __init__(self, ffprobe: str) -> None:
         self.ffprobe = ffprobe
@@ -137,18 +137,18 @@ class MediaProbe:
                 stderr=subprocess.PIPE,
             )
         except FileNotFoundError as exc:
-            raise MediaError("ffprobe introuvable : installez ffmpeg") from exc
+            raise MediaError("ffprobe not found: install ffmpeg") from exc
         except subprocess.CalledProcessError as exc:
             message = exc.stderr.decode("utf-8", "replace").strip()
-            raise MediaError("ffprobe a échoué sur %s : %s" % (path, message)) from exc
+            raise MediaError("ffprobe failed on %s: %s" % (path, message)) from exc
         try:
             data = json.loads(completed.stdout.decode("utf-8", "replace"))
         except json.JSONDecodeError as exc:
-            raise MediaError("réponse ffprobe illisible pour %s" % path) from exc
+            raise MediaError("unreadable ffprobe response for %s" % path) from exc
         return data if isinstance(data, dict) else {}
 
     def probe(self, path: Path) -> dict[str, Any]:
-        """Retourne les flux vidéo/audio et les informations de conteneur."""
+        """Return video/audio streams and container information."""
         data = self._run(path)
         streams = data.get("streams") if isinstance(data.get("streams"), list) else []
 
@@ -163,8 +163,8 @@ class MediaProbe:
             if isinstance(item, dict) and item.get("codec_type") == "audio"
         ]
 
-        # Une pochette d'album est un flux vidéo « attached_pic » : elle ne doit
-        # jamais être prise pour la piste vidéo principale.
+        # An album cover is an "attached_pic" video stream: it must never be
+        # mistaken for the main video track.
         video = None
         for item in video_streams:
             disposition = (
@@ -195,7 +195,7 @@ class MediaProbe:
 
 
 class Mp4Converter:
-    """Convertit une source en MP4 navigateur, par remux ou transcodage."""
+    """Convert a source to browser-compatible MP4 by remuxing or transcoding."""
 
     def __init__(self, ffmpeg: str, probe: MediaProbe) -> None:
         self.ffmpeg = ffmpeg
@@ -217,7 +217,7 @@ class Mp4Converter:
     def _remux_command(self, source: Path, output: Path, probe: dict[str, Any]) -> list[str]:
         return [
             *self._base_command(source, output, probe),
-            # Le style demandé par l'utilisateur : copie intégrale des flux.
+            # The user-requested style: copy all streams.
             "-c",
             "copy",
             "-sn",
@@ -262,50 +262,50 @@ class Mp4Converter:
         probe: dict[str, Any],
         allow_transcode: bool,
     ) -> str:
-        """Exécute ffmpeg et retourne ``remux`` ou ``transcode``."""
+        """Run ffmpeg and return ``remux`` or ``transcode``."""
         output.parent.mkdir(parents=True, exist_ok=True)
         temporary = output.with_name(output.stem + ".part.mp4")
 
         if can_remux(probe):
             action = "remux"
             command = self._remux_command(source, temporary, probe)
-            info("  Remux MP4 (copie des flux H.264/AAC) : %s" % output)
+            info("  MP4 remux (copying H.264/AAC streams): %s" % output)
         else:
             if not allow_transcode:
                 raise MediaError(
-                    "la vidéo n'est pas en H.264/AAC compatible navigateurs et "
-                    "--no-transcode a été demandé : %s" % source
+                    "the video is not browser-compatible H.264/AAC and "
+                    "--no-transcode was requested: %s" % source
                 )
             action = "transcode"
             command = self._transcode_command(source, temporary, probe)
-            info("  Transcodage H.264/AAC 8 bits : %s" % output)
+            info("  H.264/AAC 8-bit transcoding: %s" % output)
 
-        info("  ffmpeg : %s" % output.name)
+        info("  ffmpeg: %s" % output.name)
         try:
             subprocess.run(command, check=True)
         except FileNotFoundError as exc:
-            raise MediaError("ffmpeg introuvable : installez ffmpeg") from exc
+            raise MediaError("ffmpeg not found: install ffmpeg") from exc
         except subprocess.CalledProcessError as exc:
             temporary.unlink(missing_ok=True)
-            raise MediaError("ffmpeg a échoué (code %d)" % exc.returncode) from exc
+            raise MediaError("ffmpeg failed (exit code %d)" % exc.returncode) from exc
         except KeyboardInterrupt:
             temporary.unlink(missing_ok=True)
             raise
 
         if not temporary.is_file() or temporary.stat().st_size <= 0:
-            raise MediaError("ffmpeg n'a produit aucun fichier exploitable")
+            raise MediaError("ffmpeg produced no usable file")
         os.replace(str(temporary), str(output))
         return action
 
 
 # ---------------------------------------------------------------------------
-# Orchestration de la conversion
+# Conversion orchestration
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class MediaResult:
-    """Résultat d'une préparation média."""
+    """Result of media preparation."""
 
     path: Path
     action: str
@@ -313,7 +313,7 @@ class MediaResult:
 
 
 class MediaPreparer:
-    """Décide entre réutilisation, remux, transcodage ou simulation."""
+    """Decide between reuse, remux, transcoding, or simulation."""
 
     def __init__(self, probe: MediaProbe, converter: Mp4Converter) -> None:
         self.probe = probe
@@ -329,11 +329,11 @@ class MediaPreparer:
     ) -> MediaResult:
         probe = self.probe.probe(source)
         if not probe.get("video"):
-            raise MediaError("aucun flux vidéo trouvé dans %s" % source)
+            raise MediaError("no video stream found in %s" % source)
 
         source_compatible = is_browser_compatible(probe, source.suffix)
         if source_compatible and paths_equal(source, output):
-            info("  Vidéo déjà compatible MP4/H.264/AAC : %s" % source)
+            info("  Video already compatible MP4/H.264/AAC: %s" % source)
             return MediaResult(source, "none", probe)
 
         if paths_equal(source, output):
@@ -345,7 +345,7 @@ class MediaPreparer:
             except MediaError:
                 existing = {}
             if existing and is_browser_compatible(existing, output.suffix):
-                info("  Conversion existante réutilisée : %s" % output)
+                info("  Reusing existing conversion: %s" % output)
                 return MediaResult(output, "existing", existing)
 
         if dry_run:
@@ -361,7 +361,7 @@ class MediaPreparer:
         converted = self.probe.probe(output)
         if not is_browser_compatible(converted, output.suffix):
             raise MediaError(
-                "la conversion n'a pas produit un MP4 H.264/AAC compatible : %s"
+                "conversion did not produce a compatible H.264/AAC MP4: %s"
                 % output
             )
         return MediaResult(output, action, converted)

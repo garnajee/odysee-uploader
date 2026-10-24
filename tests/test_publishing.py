@@ -1,4 +1,4 @@
-"""Tests de l'extraction des résultats de publication et du mode dry-run."""
+"""Tests for publish result extraction and dry-run mode."""
 
 from __future__ import annotations
 
@@ -148,7 +148,7 @@ class PublishMetadataLoaderTests(unittest.TestCase):
 
     def test_missing_file_raises(self) -> None:
         with self.assertRaises(OdyseeUploaderError):
-            PublishMetadataLoader.load("/chemin/inexistant/video.upload.json")
+            PublishMetadataLoader.load("/nonexistent/path/video.upload.json")
 
     def test_invalid_root_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,20 +171,20 @@ class DummyApi:
 
     def request_upload_token(self, auth_token: str):
         self.calls += 1
-        raise AssertionError("aucun appel réseau attendu")
+        raise AssertionError("no network call expected")
 
     def create_query(self, auth_token: str, params: dict):
         self.calls += 1
-        raise AssertionError("aucun appel réseau attendu")
+        raise AssertionError("no network call expected")
 
     def poll(self, *args, **kwargs):
         self.calls += 1
-        raise AssertionError("aucun appel réseau attendu")
+        raise AssertionError("no network call expected")
 
 
 class DummyThumbnailUploader:
     def upload(self, path: Path) -> str:
-        raise AssertionError("aucun envoi de vignette attendu")
+        raise AssertionError("no thumbnail upload expected")
 
 
 class VideoPublisherTests(unittest.TestCase):

@@ -1,8 +1,8 @@
-"""Listing et sélection des chaînes d'un compte Odysee.
+"""List and select channels from an Odysee account.
 
-Odysee n'expose pas de notion de « chaîne principale ». La convention retenue
-est celle de l'interface Odysee : la chaîne la plus ancienne (timestamp ou
-hauteur de bloc la plus faible) est considérée comme principale.
+Odysee does not expose a "main channel" concept. The convention used here is
+the one from the Odysee interface: the oldest channel (lowest timestamp or
+block height) is considered the main channel.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def _as_int(value: Any) -> int | None:
 
 @dataclass(frozen=True)
 class Channel:
-    """Vue immuable sur un claim de type chaîne."""
+    """Immutable view of a channel claim."""
 
     claim_id: str
     name: str
@@ -54,7 +54,7 @@ class Channel:
         )
 
     def sort_key(self) -> tuple[int, int, str]:
-        """Tri par ancienneté, puis par hauteur de bloc, puis par nom."""
+        """Sort by age, then block height, then name."""
         height = self.height or 0
         return (
             0 if self.timestamp is not None else 1,
@@ -65,7 +65,7 @@ class Channel:
     def line(self) -> str:
         return "%s | %s | claim=%s | height=%s" % (
             self.name,
-            self.title or "(sans titre)",
+            self.title or "(untitled)",
             self.claim_id or "?",
             self.height or "?",
         )
@@ -75,7 +75,7 @@ class Channel:
 
 
 class SdkChannelApi:
-    """Client du proxy JSON-RPC du SDK Odysee."""
+    """Client for the Odysee SDK JSON-RPC proxy."""
 
     def __init__(
         self,
@@ -119,21 +119,21 @@ class SdkChannelApi:
             "POST", url, headers=headers, body=body, timeout=self.timeout
         )
         if response.status in (401, 403):
-            raise AuthenticationError("proxy SDK %s : HTTP %d" % (method, response.status))
+            raise AuthenticationError("SDK proxy %s: HTTP %d" % (method, response.status))
 
-        data = json_payload(response, "proxy SDK %s" % method)
+        data = json_payload(response, "SDK proxy %s" % method)
         if isinstance(data.get("error"), dict):
             error = data["error"]
             message = str(error.get("message") or error)
             if error.get("code") == -32080 or response.status in (401, 403):
                 raise AuthenticationError(
-                    "proxy SDK %s : %s (vérifiez que l'email du compte est vérifié)"
+                    "SDK proxy %s: %s (check that the account email is verified)"
                     % (method, message)
                 )
-            raise OdyseeUploaderError("proxy SDK %s : %s" % (method, message))
+            raise OdyseeUploaderError("SDK proxy %s: %s" % (method, message))
         if response.status >= 400:
             raise HttpError(
-                "proxy SDK %s a renvoyé HTTP %d" % (method, response.status),
+                "SDK proxy %s returned HTTP %d" % (method, response.status),
                 response.status,
                 response.body,
                 response.headers,
@@ -153,7 +153,7 @@ class SdkChannelApi:
         elif isinstance(result, dict) and isinstance(result.get("claims"), list):
             items = result["claims"]
         else:
-            raise OdyseeUploaderError("réponse channel_list inattendue")
+            raise OdyseeUploaderError("unexpected channel_list response")
 
         channels: list[Channel] = []
         for item in items:
@@ -174,14 +174,14 @@ class SdkChannelApi:
 
         if not channels:
             raise OdyseeUploaderError(
-                "aucune chaîne trouvée sur ce compte Odysee "
-                "(le compte doit avoir une chaîne et un email vérifié)"
+                "no channel found on this Odysee account "
+                "(the account must have a channel and a verified email)"
             )
         return channels
 
 
 class ChannelDirectory:
-    """Trie et sélectionne une chaîne selon les critères CLI."""
+    """Sort and select a channel according to CLI criteria."""
 
     def __init__(self, channels: Iterable[Channel]) -> None:
         self._channels = list(channels)
@@ -203,7 +203,7 @@ class ChannelDirectory:
         if index is not None:
             if index < 1 or index > len(ordered):
                 raise OdyseeUploaderError(
-                    "index de chaîne %d hors limites (1..%d)" % (index, len(ordered))
+                    "channel index %d out of range (1..%d)" % (index, len(ordered))
                 )
             return ordered[index - 1]
 
@@ -224,11 +224,11 @@ class ChannelDirectory:
                 return matches[0]
             if not matches:
                 raise OdyseeUploaderError(
-                    "chaîne %r introuvable. Chaînes disponibles :\n  %s"
+                    "channel %r not found. Available channels:\n  %s"
                     % (claim_id, "\n  ".join(channel.line() for channel in ordered))
                 )
             raise OdyseeUploaderError(
-                "plusieurs chaînes correspondent à %r : %s"
+                "several channels match %r: %s"
                 % (claim_id, ", ".join(channel.name for channel in matches))
             )
 
@@ -248,7 +248,7 @@ class ChannelDirectory:
                 return exact[0]
             if len(exact) > 1:
                 raise OdyseeUploaderError(
-                    "plusieurs chaînes correspondent à %r : %s"
+                    "several channels match %r: %s"
                     % (query, ", ".join(channel.name for channel in exact))
                 )
 
@@ -262,15 +262,15 @@ class ChannelDirectory:
                 return partial[0]
             if len(partial) > 1:
                 raise OdyseeUploaderError(
-                    "plusieurs chaînes contiennent %r : %s"
+                    "several channels contain %r: %s"
                     % (query, ", ".join(channel.name for channel in partial))
                 )
             raise OdyseeUploaderError(
-                "chaîne %r introuvable. Chaînes disponibles :\n  %s"
+                "channel %r not found. Available channels:\n  %s"
                 % (query, "\n  ".join(channel.line() for channel in ordered))
             )
 
-        # Par défaut : la chaîne la plus ancienne, considérée comme principale.
+        # Default: the oldest channel, considered the main channel.
         return ordered[0]
 
 

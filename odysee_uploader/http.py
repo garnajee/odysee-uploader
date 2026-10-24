@@ -1,8 +1,8 @@
-"""Client HTTP minimal basé sur la bibliothèque standard.
+"""Minimal HTTP client based on the standard library.
 
-Aucune dépendance externe n'est nécessaire. Le client gère les redirections
-uniquement pour les corps rejouables (``None`` ou ``bytes``) : un fichier déjà
-partiellement consommé ne doit jamais être renvoyé vers une autre URL.
+No external dependency is required. The client follows redirects only for
+replayable bodies (``None`` or ``bytes``): a file that has already been
+partially consumed must never be resent to another URL.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from .errors import HttpError, OdyseeUploaderError
 
 @dataclass
 class HttpResponse:
-    """Réponse HTTP normalisée."""
+    """Normalized HTTP response."""
 
     status: int
     headers: dict[str, str]
@@ -28,7 +28,7 @@ class HttpResponse:
 
 
 class HttpClient:
-    """Petit client HTTP sans session persistante ni cookies."""
+    """Small HTTP client without persistent sessions or cookies."""
 
     def __init__(
         self,
@@ -53,10 +53,10 @@ class HttpClient:
     ) -> tuple[http.client.HTTPConnection, str]:
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme not in ("http", "https"):
-            raise OdyseeUploaderError("URL non HTTP(S) : %s" % url)
+            raise OdyseeUploaderError("non-HTTP(S) URL: %s" % url)
         host = parsed.hostname
         if not host:
-            raise OdyseeUploaderError("URL sans hôte : %s" % url)
+            raise OdyseeUploaderError("URL without host: %s" % url)
         port = parsed.port
         path = parsed.path or "/"
         if parsed.query:
@@ -79,10 +79,10 @@ class HttpClient:
         timeout: float | None = None,
         follow_redirects: bool = True,
     ) -> HttpResponse:
-        """Exécute une requête et retourne la réponse complète.
+        """Execute a request and return the complete response.
 
-        ``body`` peut être ``None``, ``bytes`` ou un objet fichier exposant
-        ``read()`` avec une longueur déclarée par ``Content-Length``.
+        ``body`` can be ``None``, ``bytes``, or a file-like object exposing
+        ``read()`` with a length declared by ``Content-Length``.
         """
         effective_timeout = self.timeout if timeout is None else timeout
         current_url = url
@@ -134,7 +134,7 @@ class HttpClient:
                 url=current_url,
             )
 
-        raise HttpError("trop de redirections HTTP", status=None)
+        raise HttpError("too many HTTP redirects", status=None)
 
 
 __all__ = ["HttpClient", "HttpResponse"]

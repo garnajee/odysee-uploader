@@ -1,14 +1,14 @@
-"""Publication réelle d'un claim vidéo sur Odysee.
+"""Publish a real video claim on Odysee.
 
-Le flux est celui du frontend Odysee :
+The flow mirrors the Odysee frontend:
 
-1. ``POST /api/v1/asynqueries/uploads/`` pour obtenir un token TUS ;
-2. création d'un upload TUS et envoi du MP4 par blocs ;
-3. ``stream_create`` via l'API asynqueries ;
-4. polling de la requête jusqu'au ``claim_id`` final.
+1. ``POST /api/v1/asynqueries/uploads/`` to obtain a TUS token;
+2. create a TUS upload and send the MP4 in chunks;
+3. ``stream_create`` through the asynqueries API;
+4. poll the query until the final ``claim_id``.
 
-Le module ne convertit aucune vidéo et ne devine aucune métadonnée : il consomme
-le JSON produit par :mod:`odysee_uploader.preparation`.
+The module converts no video and guesses no metadata: it consumes the JSON
+produced by :mod:`odysee_uploader.preparation`.
 """
 
 from __future__ import annotations
@@ -52,34 +52,34 @@ from .util import format_bytes, guess_mime_type
 
 
 # ---------------------------------------------------------------------------
-# Métadonnées de préparation
+# Preparation metadata
 # ---------------------------------------------------------------------------
 
 
 class PublishMetadataLoader:
-    """Charge le JSON produit par ``odysee_prepare_upload.py``."""
+    """Load the JSON produced by ``odysee_prepare_upload.py``."""
 
     @staticmethod
     def load(path_value: str) -> dict[str, Any]:
         path = Path(path_value).expanduser().resolve()
         if not path.is_file():
-            raise OdyseeUploaderError("fichier de métadonnées introuvable : %s" % path)
+            raise OdyseeUploaderError("metadata file not found: %s" % path)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except OSError as exc:
             raise OdyseeUploaderError(
-                "lecture de %s impossible : %s" % (path, exc)
+                "cannot read %s: %s" % (path, exc)
             ) from exc
         except json.JSONDecodeError as exc:
             raise OdyseeUploaderError(
-                "métadonnées JSON invalides (%s) : %s" % (path, exc)
+                "invalid metadata JSON (%s): %s" % (path, exc)
             ) from exc
         if not isinstance(data, dict):
             raise OdyseeUploaderError(
-                "métadonnées invalides : la racine doit être un objet JSON"
+                "invalid metadata: the JSON root must be an object"
             )
 
-        # Les chemins relatifs sont résolus par rapport au fichier JSON.
+        # Relative paths are resolved against the JSON file.
         for key in ("video", "source", "thumbnail_path"):
             value = data.get(key)
             if isinstance(value, str) and value.strip():
@@ -92,12 +92,12 @@ class PublishMetadataLoader:
 
 
 # ---------------------------------------------------------------------------
-# API asynqueries
+# asynqueries API
 # ---------------------------------------------------------------------------
 
 
 class PublishApi:
-    """Client des endpoints ``uploads`` et ``stream_create`` d'Odysee."""
+    """Client for the Odysee ``uploads`` and ``stream_create`` endpoints."""
 
     def __init__(
         self,
@@ -123,7 +123,7 @@ class PublishApi:
         return headers
 
     def request_upload_token(self, auth_token: str) -> dict[str, str]:
-        """Obtient un token et une URL d'upload TUS dédiés."""
+        """Obtain a dedicated upload token and TUS URL."""
         url = self.publish_api + "/uploads/"
         headers = self._headers(auth_token)
         headers["Content-Length"] = "0"
@@ -133,7 +133,7 @@ class PublishApi:
         )
         if response.status in (401, 403):
             raise AuthenticationError(
-                "création du token d'upload refusée (HTTP %d) : %s"
+                "upload token creation denied (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -144,12 +144,12 @@ class PublishApi:
         status = str(payload.get("status") or "")
         if status == "auth_error":
             raise AuthenticationError(
-                "création du token d'upload refusée : %s"
-                % (payload.get("error") or "authentification refusée")
+                "upload token creation denied: %s"
+                % (payload.get("error") or "authentication denied")
             )
         if response.status not in (200, 201):
             raise HttpError(
-                "création du token d'upload échouée (HTTP %d) : %s"
+                "upload token creation failed (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -160,21 +160,21 @@ class PublishApi:
             )
         if status != "upload_token_created":
             raise OdyseeUploaderError(
-                "réponse inattendue de création du token d'upload : %s"
+                "unexpected upload token response: %s"
                 % (payload.get("error") or status or payload)
             )
 
         data = payload.get("payload")
         if not isinstance(data, dict):
-            raise OdyseeUploaderError("payload de création du token d'upload absent")
+            raise OdyseeUploaderError("missing upload token payload")
         token = str(data.get("token") or "")
         location = str(data.get("location") or "")
         if not token or not location:
-            raise OdyseeUploaderError("token ou location d'upload absent")
+            raise OdyseeUploaderError("missing upload token or location")
         return {"token": token, "location": location}
 
     def create_query(self, auth_token: str, params: dict[str, Any]) -> str:
-        """Lance ``stream_create`` et retourne le ``query_id`` de suivi."""
+        """Start ``stream_create`` and return the tracking ``query_id``."""
         url = self.publish_api + "/"
         request_body = {
             "jsonrpc": "2.0",
@@ -190,7 +190,7 @@ class PublishApi:
         )
         if response.status in (401, 403):
             raise AuthenticationError(
-                "création de la publication refusée (HTTP %d) : %s"
+                "publish creation denied (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -200,12 +200,12 @@ class PublishApi:
         payload = json_payload(response, "asynqueries")
         if payload.get("status") == "auth_error":
             raise AuthenticationError(
-                "création de la publication refusée : %s"
-                % (payload.get("error") or "authentification refusée")
+                "publish creation denied: %s"
+                % (payload.get("error") or "authentication denied")
             )
         if response.status not in (200, 201):
             raise HttpError(
-                "création de la publication échouée (HTTP %d) : %s"
+                "publish creation failed (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -216,22 +216,22 @@ class PublishApi:
             )
         if str(payload.get("status") or "") != "query_created":
             raise OdyseeUploaderError(
-                "réponse inattendue de création de publication : %s"
+                "unexpected publish creation response: %s"
                 % (payload.get("error") or payload.get("status") or payload)
             )
 
         data = payload.get("payload")
         if not isinstance(data, dict):
-            raise OdyseeUploaderError("payload de création de publication absent")
+            raise OdyseeUploaderError("missing publish creation payload")
         query_id = str(data.get("query_id") or "")
         if not query_id:
-            raise OdyseeUploaderError("query_id absent de la réponse de publication")
+            raise OdyseeUploaderError("missing query_id in publish response")
         return query_id
 
     def get_query(
         self, auth_token: str, query_id: str, timeout: float | None = None
     ) -> tuple[str, Any]:
-        """Retourne un statut normalisé et les données associées."""
+        """Return a normalized status and the associated data."""
         url = self.publish_api + "/" + urllib.parse.quote(query_id, safe="")
         headers = {
             "Accept": "application/json",
@@ -248,7 +248,7 @@ class PublishApi:
             return "pending", None
         if response.status in (401, 403):
             raise AuthenticationError(
-                "suivi de publication refusé (HTTP %d)" % response.status
+                "publish tracking denied (HTTP %d)" % response.status
             )
         if response.status == 404:
             return "not_found", None
@@ -263,7 +263,7 @@ class PublishApi:
         if response.status == 429 or response.status >= 500:
             return "retry", "HTTP %d" % response.status
         if response.status != 200:
-            return "error", "HTTP %d : %s" % (
+            return "error", "HTTP %d: %s" % (
                 response.status,
                 response.body.decode("utf-8", "replace")[:500],
             )
@@ -281,7 +281,7 @@ class PublishApi:
         interval: float = DEFAULT_PUBLISH_INTERVAL,
         http_timeout: float = DEFAULT_HTTP_TIMEOUT,
     ) -> Any:
-        """Attend le résultat terminal de ``stream_create``."""
+        """Wait for the terminal ``stream_create`` result."""
         deadline = time.time() + timeout
         last_status = ""
         while True:
@@ -289,25 +289,25 @@ class PublishApi:
             if status == "success":
                 return data
             if status in ("failed", "error"):
-                raise OdyseeUploaderError("publication échouée : %s" % data)
+                raise OdyseeUploaderError("publish failed: %s" % data)
             if status != last_status:
-                info("  Publication : %s" % status)
+                info("  Publish: %s" % status)
                 last_status = status
             if time.time() >= deadline:
                 raise OdyseeUploaderError(
-                    "délai de publication dépassé (%.0fs), query_id=%s"
+                    "publish timeout (%.0fs), query_id=%s"
                     % (timeout, query_id)
                 )
             time.sleep(max(0.5, interval))
 
 
 # ---------------------------------------------------------------------------
-# Extraction du résultat
+# Result extraction
 # ---------------------------------------------------------------------------
 
 
 def lbry_url_to_web_url(value: str) -> str:
-    """Convertit une URL ``lbry://`` en URL web Odysee."""
+    """Convert an ``lbry://`` URL into an Odysee web URL."""
     if not value:
         return ""
     if value.startswith("lbry://"):
@@ -318,7 +318,7 @@ def lbry_url_to_web_url(value: str) -> str:
 
 
 class PublishOutputExtractor:
-    """Normalise les différentes formes de réponse de ``stream_create``."""
+    """Normalize the various response shapes returned by ``stream_create``."""
 
     @staticmethod
     def extract(
@@ -345,7 +345,7 @@ class PublishOutputExtractor:
         title = str(value.get("title") or params.get("title") or "")
         txid = str(output.get("txid") or "")
 
-        # Le SDK ne renvoie pas toujours permanent_url : on la reconstruit.
+        # The SDK does not always return permanent_url: rebuild it.
         if not permanent_url and claim_id and name:
             if channel is not None and channel.name and channel.claim_id:
                 permanent_url = "lbry://%s#%s/%s#%s" % (
@@ -368,13 +368,13 @@ class PublishOutputExtractor:
 
 
 # ---------------------------------------------------------------------------
-# Publication
+# Publishing
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class PublishOptions:
-    """Surcharges et réglages du mode publication."""
+    """Overrides and settings for publish mode."""
 
     name: str | None = None
     title: str | None = None
@@ -395,7 +395,7 @@ class PublishOptions:
 
 
 class VideoPublisher:
-    """Envoie un MP4 et publie le claim correspondant."""
+    """Upload an MP4 and publish the corresponding claim."""
 
     def __init__(
         self,
@@ -423,12 +423,12 @@ class VideoPublisher:
 
         if path.suffix.lower() != ".mp4":
             raise OdyseeUploaderError(
-                "la vidéo doit être au format .mp4 (fichier reçu : %s). "
-                "Utilisez odysee_prepare_upload.py pour la convertir." % path.name
+                "the video must be in .mp4 format (received: %s). "
+                "Use odysee_prepare_upload.py to convert it." % path.name
             )
         size = path.stat().st_size
         if size <= 0:
-            raise OdyseeUploaderError("fichier vidéo vide : %s" % path)
+            raise OdyseeUploaderError("empty video file: %s" % path)
 
         title = (options.title or metadata.get("title") or "").strip() or path.stem
         name = (
@@ -450,7 +450,7 @@ class VideoPublisher:
         release_time = int(options.release_time or time.time())
         channel_id = channel.claim_id
         if not channel_id:
-            raise OdyseeUploaderError("la chaîne sélectionnée n'a pas de claim_id")
+            raise OdyseeUploaderError("the selected channel has no claim_id")
 
         thumbnail_url = (
             options.thumbnail_url or metadata.get("thumbnail_url") or ""
@@ -461,18 +461,18 @@ class VideoPublisher:
         if thumbnail_path:
             thumbnail_path = str(Path(thumbnail_path).expanduser().resolve())
 
-        info("  Vidéo      : %s" % path)
-        info("  Taille     : %s (%d octets)" % (format_bytes(size), size))
+        info("  Video      : %s" % path)
+        info("  Size       : %s (%d bytes)" % (format_bytes(size), size))
         info(
-            "  Chaîne     : %s | %s | claim=%s"
-            % (channel.name, channel.title or "(sans titre)", channel_id)
+            "  Channel    : %s | %s | claim=%s"
+            % (channel.name, channel.title or "(untitled)", channel_id)
         )
         info("  Claim      : %s" % name)
-        info("  Titre      : %s" % title)
+        info("  Title      : %s" % title)
         if thumbnail_path and not thumbnail_url:
-            info("  Vignette   : %s (à uploader)" % thumbnail_path)
+            info("  Thumbnail  : %s (to upload)" % thumbnail_path)
         elif thumbnail_url:
-            info("  Vignette   : %s" % thumbnail_url)
+            info("  Thumbnail  : %s" % thumbnail_url)
 
         base_result: dict[str, Any] = {
             "video": str(path),
@@ -503,12 +503,12 @@ class VideoPublisher:
         if thumbnail_path and not thumbnail_url:
             thumbnail_url = self.thumbnail_uploader.upload(Path(thumbnail_path))
             base_result["thumbnail_url"] = thumbnail_url
-            info("  Vignette   : %s" % thumbnail_url)
+            info("  Thumbnail  : %s" % thumbnail_url)
 
         token_info = self.api.request_upload_token(auth_token)
         upload_token = token_info["token"]
         location = token_info["location"]
-        info("  Upload TUS : %s" % location)
+        info("  TUS upload : %s" % location)
 
         client = TusClient(
             location,
@@ -520,7 +520,7 @@ class VideoPublisher:
         _, max_size = client.check_server()
         if max_size is not None and size > max_size:
             raise OdyseeUploaderError(
-                "vidéo de %s supérieure à la limite TUS de %s"
+                "video size %s exceeds the TUS limit of %s"
                 % (format_bytes(size), format_bytes(max_size))
             )
 
@@ -529,15 +529,15 @@ class VideoPublisher:
             "filetype": guess_mime_type(path),
         }
         upload_url = client.create(size, tus_metadata)
-        info("  Upload créé : %s" % upload_url)
+        info("  Upload created: %s" % upload_url)
 
         printer = ProgressPrinter(size, "upload")
         try:
             chunk_size = max(1, options.publish_chunk_size_mb) * 1024 * 1024
             if chunk_size < 5 * 1024 * 1024:
                 warn(
-                    "chunks TUS < 5 Mio : le stockage S3 d'Odysee peut refuser "
-                    "les parties intermédiaires trop petites"
+                    "TUS chunks < 5 MiB: Odysee S3 storage may reject "
+                    "intermediate parts that are too small"
                 )
             TusUploader(client).upload(
                 upload_url,
@@ -570,7 +570,7 @@ class VideoPublisher:
             params["thumbnail_url"] = thumbnail_url
 
         query_id = self.api.create_query(auth_token, params)
-        info("  Publication lancée : query_id=%s" % query_id)
+        info("  Publish started: query_id=%s" % query_id)
         result = self.api.poll(
             auth_token,
             query_id,
@@ -599,7 +599,7 @@ class VideoPublisher:
         )
         return final_result
 
-    # -- résolution des valeurs -------------------------------------------
+    # -- value resolution ---------------------------------------------------
 
     @staticmethod
     def _resolve_tags(

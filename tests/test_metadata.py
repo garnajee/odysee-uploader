@@ -1,4 +1,4 @@
-"""Tests des métadonnées : titres, descriptions, licences, claim et vignette."""
+"""Tests for metadata: titles, descriptions, licenses, claim, and thumbnail."""
 
 from __future__ import annotations
 

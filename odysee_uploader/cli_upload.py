@@ -1,4 +1,4 @@
-"""Point d'entrée CLI de l'upload et de la publication Odysee."""
+"""CLI entry point for Odysee upload and publication."""
 
 from __future__ import annotations
 
@@ -48,215 +48,215 @@ from .util import format_bytes, go_platform
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construit le parseur du script d'upload/publication."""
+    """Build the parser for the upload/publish script."""
     parser = argparse.ArgumentParser(
         description=(
-            "Publie une vidéo sur Odysee (mode par défaut : login email/mot de "
-            "passe, upload TUS, stream_create) ou reproduit le transport "
-            "OdyseeSync (--odysync)."
+            "Publish a video to Odysee (default mode: email/password login, "
+            "TUS upload, stream_create) or reproduce the OdyseeSync transport "
+            "(--odysync)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Exemples :\n"
+            "Examples:\n"
             "  %(prog)s --list-channels\n"
             "  %(prog)s video.mp4 --metadata video.upload.json\n"
-            "  %(prog)s video.mp4 --title 'Ma vidéo' --description '...' \\\n"
-            "      --tag demo --channel '@ma-chaine'\n"
+            "  %(prog)s video.mp4 --title 'My video' --description '...' \\\n"
+            "      --tag demo --channel '@my-channel'\n"
             "  %(prog)s --odysync --video video.mp4 --video-id dQw4w9WgXcQ \\\n"
-            "      --channel 'Ma chaîne'\n"
+            "      --channel 'My channel'\n"
             "  %(prog)s --check-server\n"
             "\n"
-            "Les identifiants sont lus depuis ODYSEE_EMAIL/ODYSEE_PASSWORD,\n"
-            "un fichier .env ou la section [user] de config.toml.\n"
-            "Préparez la vidéo et les métadonnées avec :\n"
+            "Credentials are read from ODYSEE_EMAIL/ODYSEE_PASSWORD, a .env\n"
+            "file, or the [user] section of config.toml.\n"
+            "Prepare the video and its metadata with:\n"
             "  odysee_prepare_upload.py video.mkv --config config.toml\n"
         ),
     )
     parser.add_argument(
         "videos",
         nargs="*",
-        metavar="FICHIER",
+        metavar="FILE",
         help=(
-            "vidéo à publier (mode par défaut) ou fichier(s) média à empaqueter "
-            "(--odysync, ignoré si --zip est fourni)"
+            "video to publish (default mode) or media file(s) to package "
+            "(--odysync, ignored when --zip is supplied)"
         ),
     )
     parser.add_argument(
         "--video",
         dest="video_option",
         action="append",
-        metavar="FICHIER",
-        help="vidéo (répétable en mode --odysync ; une seule en mode publication)",
+        metavar="FILE",
+        help="video (repeatable in --odysync mode; only one in publish mode)",
     )
     parser.add_argument(
         "--metadata",
         metavar="JSON",
-        help="métadonnées produites par odysee_prepare_upload.py",
+        help="metadata produced by odysee_prepare_upload.py",
     )
     parser.add_argument(
         "--config",
         metavar="TOML",
         help=(
-            "config.toml à utiliser (défaut : config.toml et config.toml.local "
-            "du dossier courant, puis de la racine du dépôt)"
+            "config.toml to use (default: config.toml and config.toml.local "
+            "from the current directory, then from the repository root)"
         ),
     )
     parser.add_argument(
         "--env-file",
-        metavar="FICHIER",
-        help="fichier .env à charger (défaut : .env du dossier courant)",
+        metavar="FILE",
+        help=".env file to load (default: .env in the current directory)",
     )
     parser.add_argument(
         "--odysync",
         action="store_true",
         help=(
-            "utiliser l'ancien flux OdyseeSync (ZIP + Receptacle) ; ce mode ne "
-            "publie pas de claim"
+            "use the legacy OdyseeSync flow (ZIP + Receptacle); this mode "
+            "does not publish a claim"
         ),
     )
-    parser.add_argument("--zip", help="paquet ZIP existant (au lieu de --video, --odysync)")
-    parser.add_argument("--output", help="chemin du ZIP à créer (--odysync)")
-    parser.add_argument("--video-id", help="ID YouTube de la vidéo (--odysync)")
+    parser.add_argument("--zip", help="existing ZIP package (instead of --video, --odysync)")
+    parser.add_argument("--output", help="path of the ZIP to create (--odysync)")
+    parser.add_argument("--video-id", help="YouTube ID of the video (--odysync)")
     parser.add_argument(
         "--artifact-id",
-        help="nom du ZIP / artifact_id (défaut: <video-id>.zip, --odysync)",
+        help="ZIP name / artifact_id (default: <video-id>.zip, --odysync)",
     )
     parser.add_argument(
         "--channel-id",
         help=(
-            "mode publication : claim ID Odysee de la chaîne ; "
-            "mode --odysync : ID YouTube de la chaîne (ex. UC...)"
+            "publish mode: Odysee claim ID of the channel; "
+            "--odysync mode: YouTube ID of the channel (e.g. UC...)"
         ),
     )
     parser.add_argument(
         "--odysee-channel-id",
-        help="claim ID Odysee de la chaîne cible (mode publication)",
+        help="Odysee claim ID of the target channel (publish mode)",
     )
     parser.add_argument(
         "--channel-index",
         type=int,
-        help="index 1-based de la chaîne cible, dans l'ordre de création (mode publication)",
+        help="1-based index of the target channel, in creation order (publish mode)",
     )
     parser.add_argument(
         "--channel",
         help=(
-            "mode publication : nom, titre ou claim ID de la chaîne ; "
-            "mode --odysync : nom, claim_id ou youtube_id dans la DB"
+            "publish mode: channel name, title, or claim ID; "
+            "--odysync mode: name, claim_id, or youtube_id in the database"
         ),
     )
     parser.add_argument(
         "--access-token",
-        help="token IAPI OdyseeSync (ou variable ODYSEE_ACCESS_TOKEN, --odysync)",
+        help="OdyseeSync IAPI token (or ODYSEE_ACCESS_TOKEN, --odysync)",
     )
     parser.add_argument(
         "--auth-token",
-        help="token de session Odysee (ou variable ODYSEE_AUTH_TOKEN, mode publication)",
+        help="Odysee session token (or ODYSEE_AUTH_TOKEN, publish mode)",
     )
     parser.add_argument(
         "--token-file",
-        help="cache de session (défaut: ~/.config/odysee-tus-upload/auth.json)",
+        help="session cache (default: ~/.config/odysee-tus-upload/auth.json)",
     )
     parser.add_argument(
         "--no-token-cache",
         action="store_true",
-        help="ne pas lire ni écrire le cache de session",
+        help="do not read or write the session cache",
     )
-    parser.add_argument("--db", help="chemin de odysync.sqlite (--odysync)")
+    parser.add_argument("--db", help="path to odysync.sqlite (--odysync)")
     parser.add_argument(
         "--lbry-api",
         default=DEFAULT_LBRY_API,
-        help="API web LBRY/Odysee (défaut: %(default)s)",
+        help="LBRY/Odysee web API (default: %(default)s)",
     )
     parser.add_argument(
         "--sdk-server",
         default=DEFAULT_SDK_SERVER,
-        help="serveur du proxy SDK Odysee (défaut: %(default)s)",
+        help="Odysee SDK proxy server (default: %(default)s)",
     )
     parser.add_argument(
         "--publish-api",
         default=DEFAULT_PUBLISH_API,
-        help="API asynqueries de publication (défaut: %(default)s)",
+        help="publishing asynqueries API (default: %(default)s)",
     )
-    parser.add_argument("--name", help="nom du claim (défaut: dérivé du titre)")
-    parser.add_argument("--title", help="titre de la vidéo (défaut: nom du fichier)")
-    parser.add_argument("--description", default=None, help="description de la vidéo")
+    parser.add_argument("--name", help="claim name (default: derived from the title)")
+    parser.add_argument("--title", help="video title (default: file name)")
+    parser.add_argument("--description", default=None, help="video description")
     parser.add_argument(
         "--tag",
         action="append",
-        help="tag (répétable ou séparé par des virgules)",
+        help="tag (repeatable or comma-separated)",
     )
     parser.add_argument(
         "--language",
         action="append",
-        help="langue de la vidéo (répétable, défaut: en)",
+        help="video language (repeatable, default: en)",
     )
     parser.add_argument(
         "--thumbnail-url",
         default="",
-        help="URL de vignette déjà hébergée",
+        help="URL of an already hosted thumbnail",
     )
     parser.add_argument(
         "--thumbnail-file",
         metavar="IMAGE",
-        help="vignette locale à envoyer sur thumbs.odycdn.com",
+        help="local thumbnail to upload to thumbs.odycdn.com",
     )
     parser.add_argument(
         "--bid",
         default=None,
-        help="dépôt en LBC (défaut: %s)" % DEFAULT_BID,
+        help="LBC deposit (default: %s)" % DEFAULT_BID,
     )
     parser.add_argument(
         "--license",
         default=None,
-        help="licence (défaut: %s)" % DEFAULT_LICENSE,
+        help="license (default: %s)" % DEFAULT_LICENSE,
     )
     parser.add_argument(
         "--release-time",
         type=int,
         default=0,
-        help="timestamp Unix de publication (défaut: maintenant)",
+        help="Unix publication timestamp (default: now)",
     )
     parser.add_argument(
         "--publish-timeout",
         type=float,
         default=DEFAULT_PUBLISH_TIMEOUT,
-        help="attente max de stream_create en secondes (défaut: %(default)s)",
+        help="max wait for stream_create in seconds (default: %(default)s)",
     )
     parser.add_argument(
         "--publish-interval",
         type=float,
         default=DEFAULT_PUBLISH_INTERVAL,
-        help="intervalle de polling de publication (défaut: %(default)s)",
+        help="publish polling interval (default: %(default)s)",
     )
     parser.add_argument(
         "--publish-chunk-size",
         type=int,
         default=DEFAULT_PUBLISH_CHUNK_SIZE // (1024 * 1024),
-        help="taille des chunks TUS en Mio (défaut: %(default)s, comme le frontend)",
+        help="TUS chunk size in MiB (default: %(default)s, like the frontend)",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="afficher le plan de publication sans uploader",
+        help="show the publication plan without uploading",
     )
     parser.add_argument(
         "--skip-email-check",
         action="store_true",
-        help="ne pas bloquer si has_verified_email=false",
+        help="do not stop when has_verified_email=false",
     )
     parser.add_argument(
-        "--tus-server", default=DEFAULT_TUS_SERVER, help="URL TUS OdyseeSync"
+        "--tus-server", default=DEFAULT_TUS_SERVER, help="OdyseeSync TUS URL"
     )
     parser.add_argument("--receptacle-server", default=DEFAULT_RECEPTACLE_SERVER)
     parser.add_argument("--iapi-server", default=DEFAULT_IAPI_SERVER)
     parser.add_argument("--app-version", default=DEFAULT_APP_VERSION)
     parser.add_argument("--app-platform", default=go_platform())
-    parser.add_argument("--user-agent", help="User-Agent explicite")
+    parser.add_argument("--user-agent", help="explicit User-Agent")
     parser.add_argument(
         "--chunk-size",
         type=int,
         default=DEFAULT_CHUNK_SIZE // (1024 * 1024),
-        help="taille des chunks en Mio (défaut: %(default)s, comme OdyseeSync)",
+        help="chunk size in MiB (default: %(default)s, like OdyseeSync)",
     )
     parser.add_argument("--timeout", type=float, default=DEFAULT_HTTP_TIMEOUT)
     parser.add_argument("--upload-timeout", type=float, default=DEFAULT_UPLOAD_TIMEOUT)
@@ -265,61 +265,61 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=DEFAULT_WAIT_SECONDS,
         help=(
-            "attente du statut terminal Receptacle en secondes "
-            "(--odysync, 0 = aucune)"
+            "wait for the Receptacle terminal status in seconds "
+            "(--odysync, 0 = do not wait)"
         ),
     )
     parser.add_argument(
         "--wait-published",
         type=float,
         default=0.0,
-        help="attente du statut IAPI 'published' en secondes (--odysync, 0 = aucune)",
+        help="wait for the IAPI 'published' status in seconds (--odysync, 0 = no wait)",
     )
     parser.add_argument("--poll-interval", type=float, default=DEFAULT_POLL_INTERVAL)
     parser.add_argument(
-        "--remote-id", help="remote_id TUS existant pour reprendre (--odysync)"
+        "--remote-id", help="existing TUS remote_id to resume (--odysync)"
     )
     parser.add_argument(
-        "--state-file", help="fichier d'état (défaut: <zip>.upload.json)"
+        "--state-file", help="state file (default: <zip>.upload.json)"
     )
     parser.add_argument(
-        "--no-state", action="store_true", help="ne pas écrire de fichier d'état"
+        "--no-state", action="store_true", help="do not write a state file"
     )
     parser.add_argument(
         "--no-recreate",
         action="store_true",
-        help="échouer si l'upload à reprendre n'existe plus",
+        help="fail when the upload to resume no longer exists",
     )
     parser.add_argument(
         "--package-only",
         action="store_true",
-        help="fabriquer et valider le ZIP seulement (--odysync)",
+        help="only build and validate the ZIP (--odysync)",
     )
     parser.add_argument(
         "--check-server",
         action="store_true",
-        help="vérifier OPTIONS/capabilities du serveur TUS OdyseeSync",
+        help="check the OPTIONS/capabilities of the OdyseeSync TUS server",
     )
     parser.add_argument(
         "--list-channels",
         action="store_true",
-        help="lister les chaînes du compte Odysee (ou les chaînes IAPI avec --odysync)",
+        help="list the channels of the Odysee account (or IAPI channels with --odysync)",
     )
-    parser.add_argument("--json", action="store_true", help="sortie JSON sur stdout")
+    parser.add_argument("--json", action="store_true", help="JSON output on stdout")
     parser.add_argument("--verbose", action="store_true")
     return parser
 
 
 # ---------------------------------------------------------------------------
-# Mode publication
+# Publish mode
 # ---------------------------------------------------------------------------
 
 
 def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
-    """Mode par défaut : login email/mot de passe et publication d'un claim."""
+    """Default mode: email/password login and claim publication."""
     if args.zip:
         raise OdyseeUploaderError(
-            "--zip nécessite --odysync (le mode publication envoie une vidéo brute)"
+            "--zip requires --odysync (publish mode sends a raw video)"
         )
 
     metadata = (
@@ -334,21 +334,21 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
             raw_files = [str(metadata["video"])]
         if not raw_files:
             raise OdyseeUploaderError(
-                "aucune vidéo : passez un chemin en argument, utilisez --video "
-                "ou --metadata"
+                "no video: pass a path as an argument, use --video, "
+                "or use --metadata"
             )
         if len(raw_files) > 1:
             raise OdyseeUploaderError(
-                "le mode publication accepte une seule vidéo à la fois "
-                "(utilisez --odysync pour empaqueter plusieurs fichiers)"
+                "publish mode accepts only one video at a time "
+                "(use --odysync to package several files)"
             )
         path = Path(raw_files[0]).expanduser().resolve()
         if not path.is_file():
-            raise OdyseeUploaderError("vidéo introuvable : %s" % path)
+            raise OdyseeUploaderError("video not found: %s" % path)
         if path.suffix.lower() != ".mp4":
             raise OdyseeUploaderError(
-                "la vidéo doit être au format .mp4 (fichier reçu : %s). "
-                "Utilisez odysee_prepare_upload.py pour la convertir."
+                "the video must be in .mp4 format (received file: %s). "
+                "Use odysee_prepare_upload.py to convert it."
                 % path.name
             )
 
@@ -391,19 +391,19 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
         or "?"
     )
     info(
-        "Compte Odysee : %s (id=%s%s)"
+        "Odysee account: %s (id=%s%s)"
         % (
             display_email,
             user.get("id", "?"),
-            ", session en cache" if session.cached else "",
+            ", cached session" if session.cached else "",
         )
     )
 
     if user.get("has_verified_email") is False and not args.skip_email_check:
         raise AuthenticationError(
-            "l'email du compte Odysee n'est pas vérifié : la publication et le "
-            "listing des chaînes nécessitent un email vérifié. Vérifiez l'email "
-            "sur odysee.com, puis réessayez."
+            "the Odysee account email is not verified: publishing and channel "
+            "listing require a verified email. Verify the email on odysee.com, "
+            "then try again."
         )
 
     channels = SdkChannelApi(
@@ -418,9 +418,9 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
         if args.json:
             print(json.dumps(directory.raw_list(), indent=2, ensure_ascii=False))
         else:
-            print("Chaînes du compte (de la plus ancienne à la plus récente) :")
+            print("Account channels (oldest first):")
             for index, channel in enumerate(directory.ordered(), 1):
-                marker = "  <- principale" if index == 1 else ""
+                marker = "  <- main" if index == 1 else ""
                 print("  %d. %s%s" % (index, channel.line(), marker))
         return 0
 
@@ -436,7 +436,7 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
     )
 
     if path is None:
-        raise OdyseeUploaderError("vidéo introuvable")
+        raise OdyseeUploaderError("video not found")
 
     publish_api = PublishApi(
         args.publish_api,
@@ -488,47 +488,47 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
 
     print()
     if result.get("dry_run"):
-        print("Simulation terminée : aucun upload n'a été effectué.")
-        print("  Vidéo      : %s" % result["video"])
+        print("Simulation complete: no upload was performed.")
+        print("  Video      : %s" % result["video"])
         print(
-            "  Chaîne     : %s | %s | claim=%s"
+            "  Channel    : %s | %s | claim=%s"
             % (
                 result["channel"]["name"],
-                result["channel"]["title"] or "(sans titre)",
+                result["channel"]["title"] or "(untitled)",
                 result["channel"]["claim_id"],
             )
         )
         print("  Claim      : %s" % result["claim_name"])
-        print("  Titre      : %s" % result["title"])
+        print("  Title      : %s" % result["title"])
         return 0
 
-    print("Publication terminée.")
-    print("  Vidéo      : %s" % result["video"])
+    print("Publication complete.")
+    print("  Video      : %s" % result["video"])
     print(
-        "  Chaîne     : %s | %s | claim=%s"
+        "  Channel    : %s | %s | claim=%s"
         % (
             result["channel"]["name"],
-            result["channel"]["title"] or "(sans titre)",
+            result["channel"]["title"] or "(untitled)",
             result["channel"]["claim_id"],
         )
     )
     print("  Claim      : %s" % result["claim_name"])
-    print("  Titre      : %s" % result["title"])
-    print("  Claim ID   : %s" % (result.get("claim_id") or "non renvoyé"))
-    print("  URL LBRY   : %s" % (result.get("permanent_url") or "non renvoyée"))
-    print("  URL web    : %s" % (result.get("web_url") or "non renvoyée"))
+    print("  Title      : %s" % result["title"])
+    print("  Claim ID   : %s" % (result.get("claim_id") or "not returned"))
+    print("  LBRY URL   : %s" % (result.get("permanent_url") or "not returned"))
+    print("  Web URL    : %s" % (result.get("web_url") or "not returned"))
     print("  query_id   : %s" % result.get("query_id", "?"))
-    print("  Upload TUS : %s" % result.get("upload_url", "?"))
+    print("  TUS upload : %s" % result.get("upload_url", "?"))
     print()
     print(
-        "La propagation du claim peut prendre quelques minutes. "
-        "Vérifiez l'URL web avant de considérer la publication comme visible."
+        "Claim propagation may take a few minutes. "
+        "Check the web URL before considering the publication visible."
     )
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Mode OdyseeSync
+# OdyseeSync mode
 # ---------------------------------------------------------------------------
 
 
@@ -536,7 +536,7 @@ def run_odysync_mode(
     args: argparse.Namespace,
     runtime: RuntimeConfig,
 ) -> int:
-    """Mode historique : ZIP, Receptacle, IAPI."""
+    """Historical mode: ZIP, Receptacle, IAPI."""
     videos = [Path(item) for item in (list(args.video_option or []) + list(args.videos or []))]
     options = OdysyncOptions(
         videos=videos,
@@ -577,9 +577,9 @@ def run_odysync_mode(
         if args.json:
             print(json.dumps(result, indent=2, ensure_ascii=False))
         else:
-            print("Serveur TUS : %s" % result["tus_server"])
-            print("Extensions  : %s" % ", ".join(result["extensions"]))
-            print("Taille max  : %s" % (result["max_size_human"] or "inconnue"))
+            print("TUS server : %s" % result["tus_server"])
+            print("Extensions : %s" % ", ".join(result["extensions"]))
+            print("Max size   : %s" % (result["max_size_human"] or "unknown"))
         return 0
 
     if args.package_only:
@@ -587,9 +587,9 @@ def run_odysync_mode(
         if args.json:
             print(json.dumps(result, indent=2, ensure_ascii=False))
         else:
-            print("Paquet   : %s" % result["zip"])
+            print("Package  : %s" % result["zip"])
             print(
-                "Taille   : %s (%d octets)"
+                "Size     : %s (%d bytes)"
                 % (format_bytes(result["size"]), result["size"])
             )
             print("SHA-256  : %s" % result["checksum_sha256"])
@@ -619,30 +619,30 @@ def run_odysync_mode(
         return 0
 
     print()
-    print("Upload TUS terminé.")
-    print("  Paquet      : %s" % result["zip"])
+    print("TUS upload complete.")
+    print("  Package     : %s" % result["zip"])
     print(
-        "  Taille      : %s (%d octets)"
+        "  Size        : %s (%d bytes)"
         % (format_bytes(result["size"]), result["size"])
     )
     print("  SHA-256     : %s" % result["checksum_sha256"])
     print("  remote_id   : %s" % result["remote_id"])
-    print("  URL TUS     : %s" % result["upload_url"])
+    print("  TUS URL     : %s" % result["upload_url"])
     print(
         "  Receptacle  : %s"
-        % (result.get("receptacle_status") or "non vérifié")
+        % (result.get("receptacle_status") or "not checked")
     )
-    print("  IAPI        : %s" % (result.get("iapi_status") or "non vérifié"))
+    print("  IAPI        : %s" % (result.get("iapi_status") or "not checked"))
     print()
     print(
-        "Rappel : ce script ne crée pas de claim. Le remote_id n'est pas "
-        "un claim ID ; la publication est réalisée par le backend OdySync."
+        "Reminder: this script does not create a claim. remote_id is not "
+        "a claim ID; publication is performed by the OdySync backend."
     )
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Entrée
+# Entry point
 # ---------------------------------------------------------------------------
 
 
@@ -650,7 +650,7 @@ def main(
     argv: Sequence[str] | None = None,
     project_dir: Path | None = None,
 ) -> int:
-    """Exécute le mode demandé et retourne un code de sortie Unix."""
+    """Run the requested mode and return a Unix exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -668,16 +668,16 @@ def main(
         return run_odysync_mode(args, runtime)
 
     except AuthenticationError as exc:
-        print("Erreur d'authentification : %s" % exc, file=sys.stderr)
+        print("Authentication error: %s" % exc, file=sys.stderr)
         return 2
     except OdyseeUploaderError as exc:
-        print("Erreur : %s" % exc, file=sys.stderr)
+        print("Error: %s" % exc, file=sys.stderr)
         return 1
     except (OSError, http.client.HTTPException) as exc:
-        print("Erreur réseau : %s" % exc, file=sys.stderr)
+        print("Network error: %s" % exc, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nInterrompu.", file=sys.stderr)
+        print("\nInterrupted.", file=sys.stderr)
         return 130
 
 

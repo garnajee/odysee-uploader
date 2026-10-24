@@ -1,10 +1,10 @@
-"""Résolution des identifiants du mode publication.
+"""Credential resolution for publish mode.
 
-Priorité, du plus fort au plus faible :
+Priority, strongest first:
 
-1. variables d'environnement (``ODYSEE_*`` puis alias ``LBRY_*``) ;
-2. fichier ``.env`` (chargé dans l'environnement par :mod:`odysee_uploader.config`) ;
-3. section ``[user]`` de la configuration TOML.
+1. environment variables (``ODYSEE_*`` then the ``LBRY_*`` aliases);
+2. ``.env`` file (loaded into the environment by :mod:`odysee_uploader.config`);
+3. ``[user]`` section of the TOML configuration.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from .config import RuntimeConfig
 
 @dataclass(frozen=True)
 class Credentials:
-    """Identifiants nécessaires à l'ouverture d'une session Odysee."""
+    """Credentials required to open an Odysee session."""
 
     email: str = ""
     password: str = ""
@@ -33,7 +33,7 @@ class Credentials:
 
 
 class CredentialResolver:
-    """Applique la priorité environnement > .env > ``[user]``."""
+    """Apply the environment > .env > ``[user]`` priority."""
 
     def __init__(self, config: RuntimeConfig | None = None) -> None:
         self.config = config or RuntimeConfig()

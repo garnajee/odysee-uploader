@@ -1,7 +1,7 @@
-"""Sortie console cohérente pour les scripts en ligne de commande.
+"""Consistent console output for the command-line scripts.
 
-Les messages de progression et les avertissements vont sur ``stderr`` afin que
-``--json`` puisse produire un objet propre sur ``stdout``.
+Progress messages and warnings go to ``stderr`` so that ``--json`` can produce
+a clean object on ``stdout``.
 """
 
 from __future__ import annotations
@@ -10,17 +10,17 @@ import sys
 
 
 def info(message: str = "") -> None:
-    """Écrit une ligne d'information sur ``stderr``."""
+    """Write an informational line to ``stderr``."""
     print(message, file=sys.stderr)
 
 
 def warn(message: str) -> None:
-    """Écrit un avertissement préfixé, sur le modèle des outils Unix."""
+    """Write a prefixed warning, following the Unix tools convention."""
     print("  ! %s" % message, file=sys.stderr)
 
 
 def field(label: str, value: object, width: int = 11) -> None:
-    """Affiche un champ aligné ``Label : valeur`` sur ``stderr``."""
+    """Print an aligned ``Label: value`` field on ``stderr``."""
     print("  %-*s: %s" % (width, label, value), file=sys.stderr)
 
 

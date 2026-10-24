@@ -1,13 +1,13 @@
-"""Constantes partagées par les modules d'upload Odysee.
+"""Constants shared by the Odysee upload modules.
 
-Les valeurs observées dans le client OdyseeSync et dans le frontend Odysee sont
-regroupées ici afin d'éviter les « nombres magiques » dispersés.
+Values observed in the OdyseeSync client and in the Odysee frontend are
+centralized here to avoid scattered magic numbers.
 """
 
 from __future__ import annotations
 
 # ---------------------------------------------------------------------------
-# Valeurs métier
+# Business values
 # ---------------------------------------------------------------------------
 
 DEFAULT_BID = "0.01000000"
@@ -25,7 +25,7 @@ VIDEO_EXTENSIONS: tuple[str, ...] = (
     ".flv",
 )
 
-# Codecs et formats pixel acceptés par les navigateurs pour une lecture directe.
+# Codecs and pixel formats accepted by browsers for direct playback.
 BROWSER_VIDEO_CODECS = frozenset({"h264"})
 BROWSER_AUDIO_CODECS = frozenset({"aac"})
 BROWSER_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
@@ -40,7 +40,7 @@ CONFIG_FILENAMES: tuple[str, ...] = ("config.toml", "config.toml.local")
 DEFAULT_ENV_FILENAME = ".env"
 
 # ---------------------------------------------------------------------------
-# Endpoints Odysee
+# Odysee endpoints
 # ---------------------------------------------------------------------------
 
 DEFAULT_LBRY_API = "https://api.lbry.com"
@@ -49,18 +49,18 @@ DEFAULT_PUBLISH_API = "https://api.na-backend.odysee.com/api/v1/asynqueries"
 DEFAULT_THUMBNAIL_UPLOAD = "https://thumbs.odycdn.com/upload"
 MAX_THUMBNAIL_SIZE = 5 * 1024 * 1024
 
-# Endpoints du transport historique OdyseeSync.
+# Historical OdyseeSync transport endpoints.
 DEFAULT_TUS_SERVER = "https://receptacle.cluster-alpha.odysee.tv/uploads/"
 DEFAULT_RECEPTACLE_SERVER = "https://receptacle.cluster-alpha.odysee.tv"
 DEFAULT_IAPI_SERVER = "https://api.odysee.com"
 
 # ---------------------------------------------------------------------------
-# Réglages réseau et protocoles
+# Network settings and protocols
 # ---------------------------------------------------------------------------
 
 DEFAULT_APP_VERSION = "unknown"
-DEFAULT_CHUNK_SIZE = 25 * 1024 * 1024  # 25 Mio, valeur du binaire OdyseeSync.
-DEFAULT_PUBLISH_CHUNK_SIZE = 50 * 1024 * 1024  # 50 Mio, valeur du frontend.
+DEFAULT_CHUNK_SIZE = 25 * 1024 * 1024  # 25 MiB, used by the OdyseeSync binary.
+DEFAULT_PUBLISH_CHUNK_SIZE = 50 * 1024 * 1024  # 50 MiB, used by the frontend.
 DEFAULT_HTTP_TIMEOUT = 60.0
 DEFAULT_UPLOAD_TIMEOUT = 60.0
 DEFAULT_WAIT_SECONDS = 300.0
@@ -76,10 +76,10 @@ MAX_REDIRECTS = 5
 MANIFEST_NAME = "manifest.yml"
 MANIFEST_VERSION = "1.0"
 
-SCRIPT_USER_AGENT = "odysee-tus-upload/2.0"
+SCRIPT_USER_AGENT = "odysee-uploader/2.0"
 
-# Le nom du dossier de cache est conservé pour réutiliser les sessions déjà
-# créées par la version précédente du script.
+# The cache directory name is kept unchanged so that sessions created by the
+# previous version of the script can be reused.
 AUTH_CACHE_DIRECTORY = "odysee-tus-upload"
 
 __all__ = [

@@ -1,64 +1,64 @@
 # odysee-uploader
 
-Préparation et publication de vidéos sur Odysee, en deux programmes séparés.
+Prepare and publish videos to Odysee with two separate programs.
 
-| Programme | Responsabilité |
+| Program | Responsibility |
 |---|---|
-| `odysee_prepare_upload.py` | Lit `config.toml`, identifie le profil, construit les métadonnées, convertit la vidéo en MP4 lisible par les navigateurs et écrit `*.upload.json`. **Ne se connecte pas à Odysee.** |
-| `odysee_tus_upload.py` | Se connecte au compte, sélectionne la chaîne, envoie le MP4 par TUS, publie le claim via `stream_create` et retourne son `claim_id`. **Ne traite aucun média.** |
+| `odysee_prepare_upload.py` | Reads `config.toml`, identifies the profile, builds the metadata, converts the video to a browser-playable MP4, and writes `*.upload.json`. **Does not connect to Odysee.** |
+| `odysee_upload.py` | Signs in to the account, selects the channel, uploads the MP4 over TUS, publishes the claim through `stream_create`, and returns its `claim_id`. **Does not process any media.** |
 
-Le mode historique OdyseeSync (paquet ZIP + Receptacle) reste disponible avec
-`--odysync`.
+The historical OdyseeSync mode (ZIP package + Receptacle) remains available
+with `--odysync`.
 
-Dépôt : <https://github.com/garnajee/odysee-uploader>
+Repository: <https://github.com/garnajee/odysee-uploader>
 
 ---
 
-## Sommaire
+## Table of contents
 
 1. [Architecture](#1-architecture)
-2. [Prérequis et installation](#2-prérequis-et-installation)
+2. [Requirements and installation](#2-requirements-and-installation)
 3. [Configuration](#3-configuration)
-4. [Étape 1 — préparer la vidéo](#4-étape-1--préparer-la-vidéo)
-5. [Étape 2 — uploader et publier](#5-étape-2--uploader-et-publier)
-6. [Exemple complet](#6-exemple-complet)
-7. [Mode OdyseeSync](#7-mode-odysseesync)
+4. [Step 1 — prepare the video](#4-step-1--prepare-the-video)
+5. [Step 2 — upload and publish](#5-step-2--upload-and-publish)
+6. [Complete example](#6-complete-example)
+7. [OdyseeSync mode](#7-odysseesync-mode)
 8. [Tests](#8-tests)
-9. [Sécurité](#9-sécurité)
-10. [Dépannage](#10-dépannage)
-11. [Limites connues](#11-limites-connues)
-12. [Licence](#12-licence)
+9. [Security](#9-security)
+10. [Troubleshooting](#10-troubleshooting)
+11. [Known limitations](#11-known-limitations)
+12. [License](#12-license)
 
 ---
 
 ## 1. Architecture
 
-Le code est découpé en modules à responsabilité unique :
+The code is split into modules with a single responsibility:
 
 ```text
 odysee-uploader/
-├── odysee_prepare_upload.py      # point d'entrée mince
-├── odysee_tus_upload.py          # point d'entrée mince
+├── odysee_prepare_upload.py      # thin entry point
+├── odysee_upload.py              # thin entry point
 ├── odysee_uploader/
-│   ├── cli_prepare.py            # arguments + présentation de la préparation
-│   ├── cli_upload.py             # arguments + présentation de l'upload
-│   ├── config.py                 # découverte/fusion TOML, .env, profils
-│   ├── credentials.py            # priorité des identifiants
-│   ├── metadata.py               # titres, descriptions, licences, claim
-│   ├── media.py                  # ffprobe, remux/transcodage ffmpeg
-│   ├── preparation.py            # orchestration préparation + JSON
-│   ├── http.py                   # client HTTP standard library
-│   ├── tus.py                    # TUS (create/head/patch) + reprise
+│   ├── cli_prepare.py            # preparation arguments + output
+│   ├── cli_upload.py             # upload arguments + output
+│   ├── config.py                 # TOML discovery/merge, .env, profiles
+│   ├── credentials.py            # credential priority
+│   ├── metadata.py               # titles, descriptions, licenses, claims
+│   ├── media.py                  # ffprobe, ffmpeg remux/transcoding
+│   ├── preparation.py            # preparation orchestration + JSON
+│   ├── http.py                   # standard library HTTP client
+│   ├── tus.py                    # TUS (create/head/patch) + resume
 │   ├── auth.py                   # /user/new, /user/signin, /user/me
-│   ├── channels.py               # channel_list et sélection de chaîne
-│   ├── thumbnail_upload.py       # envoi vers thumbs.odycdn.com
+│   ├── channels.py               # channel_list and channel selection
+│   ├── thumbnail_upload.py       # upload to thumbs.odycdn.com
 │   ├── publishing.py             # asynqueries + stream_create + polling
-│   ├── odysync.py                # transport historique OdyseeSync
-│   ├── progress.py               # affichage de progression
-│   ├── errors.py                 # hiérarchie d'erreurs
-│   ├── constants.py              # endpoints et constantes
-│   └── util.py                   # SHA-256, formats, écritures atomiques
-├── tests/                        # tests hors ligne (unittest)
+│   ├── odysync.py                # historical OdyseeSync transport
+│   ├── progress.py               # progress display
+│   ├── errors.py                 # error hierarchy
+│   ├── constants.py              # endpoints and constants
+│   └── util.py                   # SHA-256, formatting, atomic writes
+├── tests/                        # offline tests (unittest)
 ├── config.example.toml
 ├── .env.example
 ├── pyproject.toml
@@ -66,25 +66,25 @@ odysee-uploader/
 └── README.md
 ```
 
-Chaque service reçoit ses dépendances (client HTTP, API, cache) par
-constructeur. Les points d'entrée ne contiennent que l'analyse des arguments et
-l'affichage ; ils délèguent immédiatement au paquet.
+Each service receives its dependencies (HTTP client, API, cache) through its
+constructor. The entry points only parse arguments and display results; they
+immediately delegate to the package.
 
 ---
 
-## 2. Prérequis et installation
+## 2. Requirements and installation
 
-- Python **3.11+** (pour `tomllib`) ;
-- `ffmpeg` et `ffprobe` dans le `PATH` pour la préparation ;
-- aucune dépendance Python externe.
+- Python **3.11+** (for `tomllib`);
+- `ffmpeg` and `ffprobe` in `PATH` for preparation;
+- no external Python dependency.
 
-macOS :
+macOS:
 
 ```bash
 brew install ffmpeg
 ```
 
-Vérification :
+Verification:
 
 ```bash
 python3 --version
@@ -92,22 +92,22 @@ ffmpeg -version | head -1
 ffprobe -version | head -1
 ```
 
-Cloner le dépôt :
+Clone the repository:
 
 ```bash
 git clone https://github.com/garnajee/odysee-uploader.git
 cd odysee-uploader
 ```
 
-Les scripts fonctionnent directement depuis le dépôt :
+The scripts run directly from the repository:
 
 ```bash
 python3 odysee_prepare_upload.py --help
-python3 odysee_tus_upload.py --help
+python3 odysee_upload.py --help
 ```
 
-Installation optionnelle en tant que paquet (ajoute les commandes
-`odysee-prepare` et `odysee-upload`) :
+Optional installation as a package (adds the `odysee-prepare` and
+`odysee-upload` commands):
 
 ```bash
 python3 -m pip install -e .
@@ -119,60 +119,60 @@ odysee-upload --help
 
 ## 3. Configuration
 
-### 3.1 Identifiants
+### 3.1 Credentials
 
-Trois sources sont acceptées, par ordre de priorité :
+Three sources are accepted, in priority order:
 
-1. variables d'environnement :
+1. environment variables:
 
    ```bash
-   export ODYSEE_EMAIL='mon-compte@example.com'
-   export ODYSEE_PASSWORD='mon-mot-de-passe'
+   export ODYSEE_EMAIL='my-account@example.com'
+   export ODYSEE_PASSWORD='my-password'
    ```
 
-2. fichier `.env` :
+2. `.env` file:
 
    ```dotenv
-   ODYSEE_EMAIL=mon-compte@example.com
-   ODYSEE_PASSWORD=mon-mot-de-passe
+   ODYSEE_EMAIL=my-account@example.com
+   ODYSEE_PASSWORD=my-password
    ```
 
-3. section `[user]` de `config.toml` :
+3. `[user]` section of `config.toml`:
 
    ```toml
    [user]
-   email = "mon-compte@example.com"
-   password = "mon-mot-de-passe"
+   email = "my-account@example.com"
+   password = "my-password"
    ```
 
-Une variable déjà présente dans l'environnement n'est jamais écrasée par
-`.env`. Les alias `LBRY_EMAIL`, `LBRY_PASSWORD` et `LBRY_AUTH_TOKEN` sont aussi
-acceptés. `ODYSEE_AUTH_TOKEN` / `--auth-token` permettent de réutiliser une
-session sans mot de passe.
+A variable already present in the environment is never overwritten by `.env`.
+The `LBRY_EMAIL`, `LBRY_PASSWORD`, and `LBRY_AUTH_TOKEN` aliases are also
+accepted. `ODYSEE_AUTH_TOKEN` / `--auth-token` can reuse a session without a
+password.
 
-### 3.2 Découverte de `config.toml`
+### 3.2 Discovering `config.toml`
 
-Sans option `--config`, les fichiers sont cherchés dans cet ordre :
+Without `--config`, files are searched in this order:
 
-1. `config.toml` puis `config.toml.local` du dossier courant ;
-2. sinon, les mêmes fichiers à la racine du dépôt.
+1. `config.toml` then `config.toml.local` in the current directory;
+2. otherwise, the same files at the repository root.
 
-`config.toml.local` est fusionné par-dessus `config.toml` : il peut contenir les
-identifiants réels et les surcharges locales, tandis que `config.toml` reste
-versionnable. `ODYSEE_CONFIG` ou `--config CHEMIN` forcent un fichier unique.
+`config.toml.local` is merged over `config.toml`: it can hold real credentials
+and local overrides while `config.toml` remains versionable. `ODYSEE_CONFIG` or
+`--config PATH` forces a single file.
 
-Le fichier `.env` est cherché dans le dossier courant, la racine du dépôt et le
-dossier du `config.toml` ; `--env-file CHEMIN` force un fichier précis.
+The `.env` file is searched in the current directory, the repository root, and
+the `config.toml` directory; `--env-file PATH` forces a specific file.
 
-**Ne commitez jamais `.env` ni `config.toml.local` s'ils contiennent des
-identifiants.** Ils sont déjà présents dans `.gitignore`.
+**Never commit `.env` or `config.toml.local` if they contain credentials.**
+They are already listed in `.gitignore`.
 
-### 3.3 Structure du `config.toml`
+### 3.3 `config.toml` structure
 
 ```toml
 [user]
-email = "mon-compte@example.com"
-password = "mon-mot-de-passe"
+email = "my-account@example.com"
+password = "my-password"
 
 [files]
 video_format = ".mp4"
@@ -180,9 +180,9 @@ excluded = []
 thumbnail_path = "./data/"
 
 [upload]
-channel = "Ma chaîne principale"
-channel_url = "@ma-chaine-principale"
-channel_url2 = "@ma-chaine-secondaire"
+channel = "My main channel"
+channel_url = "@my-main-channel"
+channel_url2 = "@my-secondary-channel"
 deposit = 0.01
 price = false
 language = "fr"
@@ -190,21 +190,21 @@ license_type = "creativeCommons"
 license_notice = "Attribution 4.0 International"
 
 [common]
-telegram_url = "https://t.me/exemple"
-download_url = "https://example.com/telechargements"
-odysee_url = "https://odysee.com/@ma-chaine-principale:5"
-odysee_url2 = "https://odysee.com/@ma-chaine-secondaire:6"
+telegram_url = "https://t.me/example"
+download_url = "https://example.com/downloads"
+odysee_url = "https://odysee.com/@my-main-channel:5"
+odysee_url2 = "https://odysee.com/@my-secondary-channel:6"
 
-# {content} est remplacé par la description du profil.
+# {content} is replaced by the profile description.
 description_template = """
 {content}
 
-Liens utiles :
+Useful links:
 
-- groupe communautaire (telegram) : {telegram_url}
-- chaîne principale : {odysee_url}
-- chaîne secondaire : {odysee_url2}
-- téléchargements : {download_url}
+- community group (telegram): {telegram_url}
+- main channel: {odysee_url}
+- secondary channel: {odysee_url2}
+- downloads: {download_url}
 """
 
 [profiles.cpva]
@@ -221,153 +221,152 @@ identifier = "le.maillon.faible."
 pretty_name = "Le maillon faible |"
 thumbnail_path = "le.maillon.faible.jpg"
 tags = ["le maillon faible", "m6", "documentaire"]
-channel = "Ma chaîne secondaire"
+channel = "My secondary channel"
 description = """
 Émission « Le maillon faible ».
 """
 ```
 
-Clés utiles d'un profil :
+Useful profile keys:
 
-| Clé | Rôle |
+| Key | Role |
 |---|---|
-| `identifier` | préfixe du nom de fichier qui déclenche le profil |
-| `pretty_name` | base du titre Odysee |
-| `description` | contenu inséré dans `{content}` |
-| `tags` | liste de tags |
-| `channel` | chaîne cible ; sinon `[upload].channel` |
-| `title_channel` | suffixe de titre distinct de la chaîne cible (facultatif) |
-| `thumbnail_path` | vignette, résolue via `[files].thumbnail_path` |
+| `identifier` | file-name prefix that triggers the profile |
+| `pretty_name` | base of the Odysee title |
+| `description` | content inserted into `{content}` |
+| `tags` | list of tags |
+| `channel` | target channel; otherwise `[upload].channel` |
+| `title_channel` | title suffix distinct from the target channel (optional) |
+| `thumbnail_path` | thumbnail, resolved through `[files].thumbnail_path` |
 
-Un exemple complet est fourni dans `config.example.toml`.
+A complete example is provided in `config.example.toml`.
 
 ---
 
-## 4. Étape 1 — préparer la vidéo
+## 4. Step 1 — prepare the video
 
 ```bash
-python3 odysee_prepare_upload.py "/chemin/vers/cpva-12-03-2026.mkv"
+python3 odysee_prepare_upload.py "/path/to/cpva-12-03-2026.mkv"
 ```
 
-Le programme :
+The program:
 
-1. découvre `config.toml` / `config.toml.local` ;
-2. sélectionne le profil dont l'`identifier` préfixe le nom du fichier ;
-3. calcule le titre, le nom de claim, la description, les tags, la chaîne, la
-   langue, la licence et le dépôt ;
-4. résout la vignette locale ;
-5. convertit la vidéo en **MP4 H.264 + AAC, `yuv420p`, `+faststart`** ;
-6. écrit `cpva-12-03-2026.upload.json` à côté du MP4.
+1. discovers `config.toml` / `config.toml.local`;
+2. selects the profile whose `identifier` prefixes the file name;
+3. computes the title, claim name, description, tags, channel, language,
+   license, and deposit;
+4. resolves the local thumbnail;
+5. converts the video to **MP4 H.264 + AAC, `yuv420p`, `+faststart`**;
+6. writes `cpva-12-03-2026.upload.json` next to the MP4.
 
-### 4.1 Sélection du profil
+### 4.1 Profile selection
 
-Le profil dont l'`identifier` est un préfixe du nom de fichier est retenu ; en
-cas de plusieurs correspondances, le préfixe le plus long gagne. `--profile NOM`
-force un profil, `--require-profile` refuse une vidéo sans profil correspondant,
-et sans correspondance le programme fait une préparation générique avec un
-avertissement.
+The profile whose `identifier` is a prefix of the file name is selected; when
+several match, the longest prefix wins. `--profile NAME` forces a profile,
+`--require-profile` rejects a video without a matching profile, and without a
+match the program performs a generic preparation with a warning.
 
-### 4.2 Titre
+### 4.2 Title
 
-La logique de l'ancien `odysee-uploader` est reprise :
+The logic from the old `odysee-uploader` is preserved:
 
-| Nom de fichier | Titre produit |
+| File name | Produced title |
 |---|---|
-| `cpva-12-03-2026.mkv` | `Ça peut vous arriver \| 12/03/2026 \| Ma chaîne principale` |
-| `le.maillon.faible.Un.titre.S02E03.06.05.2026.mkv` | `Le maillon faible \| Un Titre S02E03 \| 06/05/2026 \| Ma chaîne secondaire` |
-| `le.maillon.faible.S02E03.06.05.2026.mkv` | `Le maillon faible \| S02E03 \| 06/05/2026 \| Ma chaîne secondaire` |
-| autre nom | nom nettoyé + suffixe de chaîne |
+| `cpva-12-03-2026.mkv` | `Ça peut vous arriver \| 12/03/2026 \| My main channel` |
+| `le.maillon.faible.Un.titre.S02E03.06.05.2026.mkv` | `Le maillon faible \| Un Titre S02E03 \| 06/05/2026 \| My secondary channel` |
+| `le.maillon.faible.S02E03.06.05.2026.mkv` | `Le maillon faible \| S02E03 \| 06/05/2026 \| My secondary channel` |
+| any other name | cleaned-up name + channel suffix |
 
-Le suffixe est `title_channel`, sinon `channel` du profil, sinon
-`[upload].channel`. `--title` force le titre complet.
+The suffix is `title_channel`, otherwise the profile `channel`, otherwise
+`[upload].channel`. `--title` forces the complete title.
 
 ### 4.3 Description
 
-La description du profil remplace `{content}` dans
-`[common].description_template`. Les autres variables `{nom}` sont remplacées
-par les clés de `[common]`. Une variable absente est signalée et laissée telle
-quelle. `--description` force la description finale.
+The profile description replaces `{content}` in
+`[common].description_template`. Other `{name}` variables are replaced by
+`[common]` keys. A missing variable is reported and left unchanged.
+`--description` forces the final description.
 
-### 4.4 Conversion MP4
+### 4.4 MP4 conversion
 
-Le programme interroge les flux avec `ffprobe` :
+The program probes the streams with `ffprobe`:
 
-- **déjà compatible** (MP4 + H.264 + AAC + `yuv420p`) et sortie identique à la
-  source : aucun traitement ; avec `--output`, simple remux vers le fichier
-  demandé ;
-- **flux compatibles dans un autre conteneur** (par exemple MKV H.264/AAC) :
-  **remux** sans réencodage, avec `-c copy` :
+- **already compatible** (MP4 + H.264 + AAC + `yuv420p`) with the same source
+  and output: no processing; with `--output`, a simple remux to the requested
+  file;
+- **compatible streams in another container** (for example MKV H.264/AAC):
+  **remux** without re-encoding, using `-c copy`:
 
   ```text
   ffmpeg -y -hide_banner -loglevel warning -nostdin \
       -i source.mkv -map 0:0 -map 0:1 -c copy \
-      -sn -dn -movflags +faststart sortie.mp4
+      -sn -dn -movflags +faststart output.mp4
   ```
 
-- **codecs ou pix_fmt incompatibles** (MPEG-4, HEVC, MP3, 10 bits…) :
-  **transcodage** `libx264` (`crf 20`, `preset medium`, `yuv420p`) + AAC 160 kb/s
-  stéréo, dimensions rendues paires.
+- **incompatible codecs or pix_fmt** (MPEG-4, HEVC, MP3, 10-bit…):
+  **transcoding** with `libx264` (`crf 20`, `preset medium`, `yuv420p`) + AAC
+  160 kb/s stereo, with even dimensions.
 
-Un MP4 existant déjà compatible est réutilisé, sauf `--force`. Le fichier est
-écrit via un `.part.mp4` puis renommé, pour ne jamais laisser un MP4 tronqué.
-`--no-transcode` autorise uniquement le remux et échoue si un réencodage serait
-nécessaire.
+An existing compatible MP4 is reused unless `--force` is set. The file is
+written to a `.part.mp4` and then renamed, so a truncated MP4 is never left
+behind. `--no-transcode` allows remuxing only and fails when re-encoding would
+be required.
 
-> La préparation peut être longue sur une grosse vidéo : le transcodage est
-> effectué une seule fois, avant l'upload.
+> Preparation can take a while on a large video: transcoding happens once,
+> before the upload.
 
-### 4.5 Options principales
+### 4.5 Main options
 
-| Option | Rôle |
+| Option | Role |
 |---|---|
-| `--config TOML` | fichier de configuration explicite |
-| `--profile NOM` | force un profil |
-| `--require-profile` | échoue si aucun profil ne correspond |
-| `--title`, `--name`, `--description` | forcent les métadonnées |
-| `--tag TAG` | tag supplémentaire, répétable ou avec virgules |
-| `--channel`, `--thumbnail`, `--language`, `--license`, `--bid` | forcent les valeurs |
-| `--output MP4` | chemin du MP4 préparé |
-| `--metadata-out JSON` | chemin du JSON |
-| `--no-write` | ne pas écrire le JSON |
-| `--dry-run` | calcule tout sans convertir ni écrire |
-| `--no-transcode` | refuse le réencodage |
-| `--force` | refait la conversion |
-| `--json` | sortie JSON sur stdout |
-| `--ffmpeg`, `--ffprobe` | chemins explicites des outils |
+| `--config TOML` | explicit configuration file |
+| `--profile NAME` | forces a profile |
+| `--require-profile` | fails when no profile matches |
+| `--title`, `--name`, `--description` | force metadata values |
+| `--tag TAG` | additional tag, repeatable or comma-separated |
+| `--channel`, `--thumbnail`, `--language`, `--license`, `--bid` | force values |
+| `--output MP4` | path of the prepared MP4 |
+| `--metadata-out JSON` | path of the JSON file |
+| `--no-write` | do not write the JSON file |
+| `--dry-run` | compute everything without converting or writing |
+| `--no-transcode` | refuse re-encoding |
+| `--force` | run the conversion again |
+| `--json` | JSON output on stdout |
+| `--ffmpeg`, `--ffprobe` | explicit tool paths |
 
-Exemples :
+Examples:
 
 ```bash
-# Simulation, aucun fichier écrit
+# Simulation, no file written
 python3 odysee_prepare_upload.py video.mkv --dry-run
 
-# Forcer le profil et refaire la conversion
+# Force the profile and run the conversion again
 python3 odysee_prepare_upload.py video.mkv --profile cpva --force
 
-# Sortie JSON pour un autre outil
+# JSON output for another tool
 python3 odysee_prepare_upload.py video.mkv --json > metadata.json
 ```
 
-### 4.6 Métadonnées JSON
+### 4.6 JSON metadata
 
-Le fichier `*.upload.json` contient notamment :
+The `*.upload.json` file notably contains:
 
 ```json
 {
   "schema": 1,
-  "source": "/chemin/video.mkv",
-  "video": "/chemin/video.mp4",
+  "source": "/path/video.mkv",
+  "video": "/path/video.mp4",
   "profile": "cpva",
-  "title": "Ça peut vous arriver | 12/03/2026 | Ma chaîne principale",
+  "title": "Ça peut vous arriver | 12/03/2026 | My main channel",
   "name": "cpva-12-03-2026",
   "description": "…",
   "tags": ["cpva", "julien courbet", "m6"],
-  "channel": "Ma chaîne principale",
+  "channel": "My main channel",
   "language": "fr",
   "languages": ["fr"],
   "license": "Creative Commons Attribution 4.0 International",
   "bid": "0.01000000",
-  "thumbnail_path": "/chemin/data/cpva.jpg",
+  "thumbnail_path": "/path/data/cpva.jpg",
   "thumbnail_url": "",
   "video_action": "remux",
   "video_codec": "h264",
@@ -376,142 +375,141 @@ Le fichier `*.upload.json` contient notamment :
 }
 ```
 
-Les chemins relatifs du JSON sont résolus par rapport au fichier JSON lors de
-l'upload.
+Relative paths in the JSON are resolved against the JSON file during the
+upload.
 
 ---
 
-## 5. Étape 2 — uploader et publier
+## 5. Step 2 — upload and publish
 
-Avec le JSON produit :
+With the generated JSON:
 
 ```bash
-python3 odysee_tus_upload.py "/chemin/video.mp4" \
-    --metadata "/chemin/video.upload.json"
+python3 odysee_upload.py "/path/video.mp4" \
+    --metadata "/path/video.upload.json"
 ```
 
-Ou sans JSON, en passant les métadonnées à la main :
+Or without JSON, passing the metadata manually:
 
 ```bash
-python3 odysee_tus_upload.py video.mp4 \
-    --title "Ma vidéo" \
+python3 odysee_upload.py video.mp4 \
+    --title "My video" \
     --description "Description…" \
     --tag demo,demo2 \
-    --channel "@ma-chaine"
+    --channel "@my-channel"
 ```
 
-Le programme refuse tout fichier qui n'est pas `.mp4` et renvoie vers
+The program rejects any file that is not `.mp4` and points to
 `odysee_prepare_upload.py`.
 
-### 5.1 Déroulement
+### 5.1 Flow
 
-1. chargement de `.env` et `config.toml` ;
-2. connexion : `/user/new`, `/user/signin`, `/user/me`, vérification de
-   l'email ;
-3. listing des chaînes via `channel_list` ;
-4. sélection de la chaîne (principale par défaut, ou `--channel`,
-   `--channel-index`, `--channel-id`) ;
-5. envoi de la vignette locale sur `https://thumbs.odycdn.com/upload` si
-   nécessaire ;
-6. token d'upload, création TUS, envoi par blocs de 50 Mio ;
-7. `stream_create` via l'API asynqueries ;
-8. attente du résultat et affichage du `claim_id`, de l'URL LBRY et de l'URL
-   web.
+1. load `.env` and `config.toml`;
+2. sign in: `/user/new`, `/user/signin`, `/user/me`, verify the email;
+3. list channels through `channel_list`;
+4. select the channel (main by default, or `--channel`,
+   `--channel-index`, `--channel-id`);
+5. upload the local thumbnail to `https://thumbs.odycdn.com/upload` when
+   needed;
+6. obtain an upload token, create the TUS upload, send it in 50 MiB chunks;
+7. call `stream_create` through the asynqueries API;
+8. wait for the result and display the `claim_id`, the LBRY URL, and the web
+   URL.
 
-La publication est réelle : le claim est créé sur la chaîne choisie.
+Publication is real: the claim is created on the selected channel.
 
-### 5.2 Priorité des métadonnées
+### 5.2 Metadata priority
 
-Pour chaque champ, l'ordre est :
+For each field, the order is:
 
-1. option de ligne de commande ;
-2. JSON `--metadata` ;
-3. `config.toml` (`[upload]`) ;
-4. valeur par défaut.
+1. command-line option;
+2. `--metadata` JSON;
+3. `config.toml` (`[upload]`);
+4. default value.
 
-Les identifiants suivent la priorité décrite en 3.1. La chaîne cible suit :
-`--channel` > `channel` du JSON > `[upload].channel` > chaîne principale.
+Credentials follow the priority described in 3.1. The target channel follows:
+`--channel` > JSON `channel` > `[upload].channel` > main channel.
 
-### 5.3 Chaîne principale et chaînes secondaires
+### 5.3 Main and secondary channels
 
-Odysee ne fournit pas de champ « chaîne principale ». Le programme considère la
-chaîne **la plus ancienne** comme principale. Pour forcer :
+Odysee does not provide a "main channel" field. The program considers the
+**oldest** channel to be the main one. To force a channel:
 
 ```bash
-python3 odysee_tus_upload.py --list-channels
-python3 odysee_tus_upload.py video.mp4 --metadata video.upload.json \
+python3 odysee_upload.py --list-channels
+python3 odysee_upload.py video.mp4 --metadata video.upload.json \
     --channel "@le-gang-des-replays"
 ```
 
-Autres sélecteurs : `--channel-index 2`, `--channel-id CLAIM_ID`,
+Other selectors: `--channel-index 2`, `--channel-id CLAIM_ID`,
 `--odysee-channel-id CLAIM_ID`.
 
-### 5.4 Vignettes
+### 5.4 Thumbnails
 
-Deux possibilités :
+Two options:
 
-- `--thumbnail-file image.jpg` ou `thumbnail_path` dans le JSON : le fichier
-  est envoyé sur `thumbs.odycdn.com` (limite **5 Mio**) et l'URL publique est
-  utilisée ;
-- `--thumbnail-url https://…` : URL déjà hébergée.
+- `--thumbnail-file image.jpg` or `thumbnail_path` in the JSON: the file is
+  uploaded to `thumbs.odycdn.com` (limit **5 MiB**) and the public URL is
+  used;
+- `--thumbnail-url https://…`: an already hosted URL.
 
-### 5.5 Options principales
+### 5.5 Main options
 
-| Option | Rôle |
+| Option | Role |
 |---|---|
-| `--metadata JSON` | métadonnées de préparation |
-| `--config TOML`, `--env-file FICHIER` | configuration explicite |
-| `--title`, `--name`, `--description` | surchargent le JSON |
-| `--tag`, `--language`, `--bid`, `--license` | surchargent le JSON |
-| `--channel`, `--channel-index`, `--channel-id` | sélection de chaîne |
-| `--thumbnail-file`, `--thumbnail-url` | vignette |
-| `--list-channels` | liste les chaînes et s'arrête |
-| `--dry-run` | login + sélection + validation, sans upload |
-| `--json` | résultat JSON sur stdout |
-| `--token-file`, `--no-token-cache` | cache de session |
-| `--skip-email-check` | diagnostic uniquement |
+| `--metadata JSON` | preparation metadata |
+| `--config TOML`, `--env-file FILE` | explicit configuration |
+| `--title`, `--name`, `--description` | override the JSON |
+| `--tag`, `--language`, `--bid`, `--license` | override the JSON |
+| `--channel`, `--channel-index`, `--channel-id` | channel selection |
+| `--thumbnail-file`, `--thumbnail-url` | thumbnail |
+| `--list-channels` | list channels and exit |
+| `--dry-run` | login + selection + validation, without uploading |
+| `--json` | JSON result on stdout |
+| `--token-file`, `--no-token-cache` | session cache |
+| `--skip-email-check` | diagnostics only |
 
-### 5.6 Sortie
+### 5.6 Output
 
 ```text
-Publication terminée.
+Publication complete.
   Claim ID   : <claim_id>
-  URL LBRY   : lbry://@chaine#<channel_id>/<name>#<claim_id>
-  URL web    : https://odysee.com/@chaine:<channel_id>/<name>:<claim_id>
+  LBRY URL   : lbry://@channel#<channel_id>/<name>#<claim_id>
+  Web URL    : https://odysee.com/@channel:<channel_id>/<name>:<claim_id>
   query_id   : <query_id>
-  Upload TUS : https://.../v1/uploads/<upload_id>
+  TUS upload : https://.../v1/uploads/<upload_id>
 ```
 
-`--json` produit un objet pur sur stdout (progression sur stderr) contenant
-notamment `video`, `claim_id`, `permanent_url`, `web_url`, `query_id`,
-`upload_url`, `channel`, `claim_name`, `title`, `description`, `tags`,
-`license`, `bid` et `thumbnail_url`.
+`--json` produces a clean object on stdout (progress goes to stderr)
+containing in particular `video`, `claim_id`, `permanent_url`, `web_url`,
+`query_id`, `upload_url`, `channel`, `claim_name`, `title`, `description`,
+`tags`, `license`, `bid`, and `thumbnail_url`.
 
-Le cache de session est stocké dans
-`~/.config/odysee-tus-upload/auth.json` (mode `0600`) et ne contient **jamais**
-le mot de passe.
+The session cache is stored in
+`~/.config/odysee-tus-upload/auth.json` (mode `0600`) and **never** contains
+the password.
 
 ---
 
-## 6. Exemple complet
+## 6. Complete example
 
 ```bash
-# 1. Préparer : profil détecté, titre/description/tags/vignette, MP4
+# 1. Prepare: detected profile, title/description/tags/thumbnail, MP4
 python3 odysee_prepare_upload.py "/data/cpva-12-03-2026.mkv"
 
-# 2. Vérifier le résultat sans publier
-python3 odysee_tus_upload.py \
+# 2. Check the result without publishing
+python3 odysee_upload.py \
     "/data/cpva-12-03-2026.mp4" \
     --metadata "/data/cpva-12-03-2026.upload.json" \
     --dry-run
 
-# 3. Publier
-python3 odysee_tus_upload.py \
+# 3. Publish
+python3 odysee_upload.py \
     "/data/cpva-12-03-2026.mp4" \
     --metadata "/data/cpva-12-03-2026.upload.json"
 ```
 
-Avec le paquet installé :
+With the package installed:
 
 ```bash
 odysee-prepare video.mkv
@@ -520,103 +518,101 @@ odysee-upload video.mp4 --metadata video.upload.json
 
 ---
 
-## 7. Mode OdyseeSync
+## 7. OdyseeSync mode
 
-Le mode historique reste disponible et ne publie pas de claim :
+The historical mode remains available and does not publish a claim:
 
 ```bash
-python3 odysee_tus_upload.py --odysync \
+python3 odysee_upload.py --odysync \
     --video video.mp4 \
     --video-id dQw4w9WgXcQ \
-    --channel "Ma chaîne" \
+    --channel "My channel" \
     --wait 600 \
     --wait-published 1800
 ```
 
-Il fabrique un ZIP avec manifeste, l'envoie au TUS Receptacle, vérifie les
-checksums et suit les statuts Receptacle/IAPI. Le `remote_id` retourné est
-l'identifiant d'upload TUS, **pas** un `claim_id` : la publication est réalisée
-par le backend OdySync/Receptacle.
+It builds a ZIP with a manifest, sends it to the TUS Receptacle, verifies the
+checksums, and tracks the Receptacle/IAPI statuses. The returned `remote_id`
+is the TUS upload identifier, **not** a `claim_id`: publication is performed
+by the OdySync/Receptacle backend.
 
-Autres commandes utiles :
+Other useful commands:
 
 ```bash
-# Vérifier les capabilities du serveur TUS
-python3 odysee_tus_upload.py --check-server
+# Check the TUS server capabilities
+python3 odysee_upload.py --check-server
 
-# Fabriquer et valider le ZIP sans uploader
-python3 odysee_tus_upload.py --package-only --video video.mp4 --video-id ID
+# Build and validate the ZIP without uploading
+python3 odysee_upload.py --package-only --video video.mp4 --video-id ID
 
-# Lister les chaînes IAPI
-python3 odysee_tus_upload.py --odysync --list-channels
+# List the IAPI channels
+python3 odysee_upload.py --odysync --list-channels
 ```
 
-`--zip` est réservé à ce mode ; le mode publication envoie un MP4 brut.
+`--zip` is reserved for this mode; publish mode sends a raw MP4.
 
 ---
 
 ## 8. Tests
 
-Les tests sont hors ligne et ne nécessitent ni compte Odysee ni ffmpeg :
+The tests are offline and require neither an Odysee account nor ffmpeg:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-Ils couvrent la fusion de configuration, les profils, les titres, les
-licences, les noms de claim, la compatibilité des flux, l'encodage TUS, les
-manifestes OdyseeSync et l'extraction des résultats de publication.
+They cover configuration merging, profiles, titles, licenses, claim names,
+stream compatibility, TUS encoding, OdyseeSync manifests, and publish result
+extraction.
 
 ---
 
-## 9. Sécurité
+## 9. Security
 
-- `.env`, `config.toml` et `config.toml.local` sont ignorés par Git.
-- Le cache de session ne contient jamais le mot de passe et est créé en `0600`.
-- Les identifiants sont lus depuis l'environnement en priorité.
-- Les fichiers de métadonnées et d'état sont écrits de façon atomique.
-- Ne publiez que des contenus dont vous détenez les droits et respectez les
-  conditions d'utilisation d'Odysee.
+- `.env`, `config.toml`, and `config.toml.local` are ignored by Git.
+- The session cache never contains the password and is created with `0600`.
+- Credentials are read from the environment first.
+- Metadata and state files are written atomically.
+- Only publish content you have the rights to and comply with Odysee's terms
+  of service.
 
 ---
 
-## 10. Dépannage
+## 10. Troubleshooting
 
-| Symptôme | Cause / solution |
+| Symptom | Cause / solution |
 |---|---|
-| `identifiants Odysee manquants` | renseigner `ODYSEE_EMAIL`/`ODYSEE_PASSWORD`, `.env` ou `[user]` |
-| `email non vérifié` | vérifier l'email du compte Odysee |
-| `la vidéo doit être au format .mp4` | lancer d'abord `odysee_prepare_upload.py` |
-| `ffmpeg introuvable` | installer ffmpeg et vérifier le `PATH` |
-| `aucun profil pour …` | corriger `identifier`, utiliser `--profile` ou `--require-profile` |
-| vignette introuvable | vérifier `[files].thumbnail_path` et le nom dans le profil |
-| `nom de claim invalide` | 1 à 40 caractères `a-z`, `0-9`, `-` |
-| `HTTP 401/403` | session expirée : supprimer le cache ou utiliser `--no-token-cache` |
-| publication `pending` très longue | `--publish-timeout`, `--publish-interval` |
-| upload interrompu | relancer : le mode publication n'a pas de reprise |
+| `missing Odysee credentials` | set `ODYSEE_EMAIL`/`ODYSEE_PASSWORD`, `.env`, or `[user]` |
+| `email not verified` | verify the Odysee account email |
+| `the video must be in .mp4 format` | run `odysee_prepare_upload.py` first |
+| `ffmpeg not found` | install ffmpeg and check `PATH` |
+| `no profile for …` | fix `identifier`, use `--profile` or `--require-profile` |
+| thumbnail not found | check `[files].thumbnail_path` and the profile file name |
+| `invalid claim name` | 1 to 40 characters `a-z`, `0-9`, `-` |
+| `HTTP 401/403` | expired session: delete the cache or use `--no-token-cache` |
+| very long `pending` publication | `--publish-timeout`, `--publish-interval` |
+| interrupted upload | restart: publish mode has no resume support |
 
 ---
 
-## 11. Limites connues
+## 11. Known limitations
 
-- Le mode publication dépend d'endpoints web internes (`asynqueries`,
-  `uploads-v4`) qui peuvent évoluer sans préavis.
-- La chaîne « principale » est une heuristique (la plus ancienne) : vérifier
-  avec `--list-channels` ou forcer la chaîne.
-- L'authentification, l'upload TUS et l'envoi de vignette ont été validés avec
-  un compte réel ; après publication, vérifier le `claim_id` et l'URL web
-  retournés, puis l'apparition effective du claim dans l'index Odysee.
-- Pas de reprise d'upload dans le mode publication ; un upload interrompu doit
-  être relancé.
-- La préparation ne publie rien et ne vérifie pas les droits sur le contenu.
-- `price = true` n'est pas géré : le claim est publié sans paywall.
-- Le rendu de certains titres ou descriptions reste dépendant du nom de
-  fichier et du profil : utiliser `--dry-run --json` pour contrôler avant
-  l'upload.
-- Respecter les conditions d'utilisation d'Odysee et les droits des contenus.
+- Publish mode relies on internal web endpoints (`asynqueries`,
+  `uploads-v4`) that may change without notice.
+- The "main" channel is a heuristic (the oldest one): check with
+  `--list-channels` or force the channel.
+- Authentication, the TUS upload, and thumbnail upload were validated with a
+  real account; after publishing, check the returned `claim_id` and web URL,
+  then confirm that the claim actually appears in the Odysee index.
+- No upload resume in publish mode; an interrupted upload must be restarted.
+- Preparation publishes nothing and does not verify content rights.
+- `price = true` is not supported: the claim is published without a paywall.
+- Some titles or descriptions depend on the file name and profile: use
+  `--dry-run --json` to check before uploading.
+- Comply with Odysee's terms of service and content rights.
 
 ---
 
-## 12. Licence
+## 12. License
 
-MIT. Voir [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

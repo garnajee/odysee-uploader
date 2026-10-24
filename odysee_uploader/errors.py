@@ -1,48 +1,47 @@
-"""Hiérarchie d'erreurs de l'application.
+"""Application error hierarchy.
 
-Toutes les erreurs « métier » héritent de :class:`OdyseeUploaderError`, ce qui
-permet aux points d'entrée de distinguer les erreurs prévues des bugs réels.
-Les erreurs d'authentification ont leur propre classe afin de retourner un code
-de sortie distinct (2).
+All business errors inherit from :class:`OdyseeUploaderError`, allowing the
+entry points to distinguish expected errors from real bugs. Authentication
+errors have their own class so they can return a distinct exit code (2).
 """
 
 from __future__ import annotations
 
 
 class OdyseeUploaderError(Exception):
-    """Erreur applicative attendue."""
+    """Expected application error."""
 
 
 class ConfigurationError(OdyseeUploaderError):
-    """Configuration absente, illisible ou invalide."""
+    """Missing, unreadable, or invalid configuration."""
 
 
 class PreparationError(OdyseeUploaderError):
-    """Erreur pendant la préparation d'une vidéo."""
+    """Error while preparing a video."""
 
 
 class MediaError(PreparationError):
-    """Erreur ffprobe/ffmpeg ou média incompatible."""
+    """ffprobe/ffmpeg error or incompatible media."""
 
 
 class MetadataError(PreparationError):
-    """Erreur de construction des métadonnées de claim."""
+    """Error while building claim metadata."""
 
 
 class PackageError(OdyseeUploaderError):
-    """Paquet OdyseeSync invalide ou impossible à fabriquer."""
+    """Invalid OdyseeSync package or package that cannot be built."""
 
 
 class AuthenticationError(OdyseeUploaderError):
-    """Token absent, invalide ou refusé."""
+    """Missing, invalid, or rejected token."""
 
 
 class UploadNotFoundError(OdyseeUploaderError):
-    """L'upload TUS n'existe plus côté serveur (403/404/410)."""
+    """The TUS upload no longer exists on the server (403/404/410)."""
 
 
 class HttpError(OdyseeUploaderError):
-    """Réponse HTTP non attendue."""
+    """Unexpected HTTP response."""
 
     def __init__(
         self,
@@ -57,7 +56,7 @@ class HttpError(OdyseeUploaderError):
         self.headers = headers or {}
 
     def body_text(self, limit: int = 1000) -> str:
-        """Retourne le corps de réponse en texte, tronqué pour les logs."""
+        """Return the response body as text, truncated for logs."""
         try:
             return self.body.decode("utf-8", "replace")[:limit]
         except Exception:
@@ -65,7 +64,7 @@ class HttpError(OdyseeUploaderError):
 
 
 class RetryableHttpError(HttpError):
-    """Erreur temporaire : 409, 423, 429, 5xx, coupure réseau."""
+    """Temporary error: 409, 423, 429, 5xx, or network interruption."""
 
 
 __all__ = [

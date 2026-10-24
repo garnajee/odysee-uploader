@@ -1,13 +1,13 @@
-"""Découverte, chargement et fusion de la configuration.
+"""Configuration discovery, loading, and merging.
 
-Ordre de recherche des fichiers TOML (sans ``--config``) :
+TOML file search order (without ``--config``):
 
-1. ``config.toml`` puis ``config.toml.local`` du dossier courant ;
-2. sinon, les mêmes fichiers à la racine du dépôt.
+1. ``config.toml`` then ``config.toml.local`` in the current directory;
+2. otherwise, the same files at the repository root.
 
-``config.toml.local`` est fusionné par-dessus ``config.toml``. Le fichier
-``.env`` est chargé avant les TOML et ne remplace jamais une variable déjà
-présente dans l'environnement.
+``config.toml.local`` is merged over ``config.toml``. The ``.env`` file is
+loaded before the TOML files and never overwrites a variable that is already
+present in the environment.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from .errors import ConfigurationError
 
 try:  # Python 3.11+
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 avec tomli
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 with tomli
     try:
         import tomli as tomllib  # type: ignore[no-redef]
     except ModuleNotFoundError:  # pragma: no cover
@@ -32,16 +32,16 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 avec tomli
 
 
 # ---------------------------------------------------------------------------
-# Fusion de dictionnaires
+# Dictionary merging
 # ---------------------------------------------------------------------------
 
 
 def deep_merge_dict(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
-    """Fusionne récursivement ``overlay`` dans ``base`` sans muter les entrées.
+    """Recursively merge ``overlay`` into ``base`` without mutating entries.
 
-    Les tables TOML sont fusionnées ; toute autre valeur de ``overlay`` remplace
-    celle de ``base``. Les listes sont remplacées, jamais concaténées, afin de
-    garder un comportement prévisible pour ``tags`` ou ``excluded``.
+    TOML tables are merged; any other value in ``overlay`` replaces the value in
+    ``base``. Lists are replaced, never concatenated, to keep predictable
+    behavior for ``tags`` or ``excluded``.
     """
     merged = dict(base)
     for key, value in overlay.items():
@@ -53,29 +53,29 @@ def deep_merge_dict(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, 
 
 
 # ---------------------------------------------------------------------------
-# Fichiers TOML
+# TOML files
 # ---------------------------------------------------------------------------
 
 
 class TomlFileLoader:
-    """Charge des fichiers TOML et produit un dictionnaire fusionné."""
+    """Load TOML files and produce a merged dictionary."""
 
     def load(self, path: Path) -> dict[str, Any]:
         if tomllib is None:
             raise ConfigurationError(
-                "la lecture de config.toml nécessite Python 3.11+ "
-                "(ou le module tomli sur Python 3.10)"
+                "reading config.toml requires Python 3.11+ "
+                "(or the tomli module on Python 3.10)"
             )
         try:
             with path.open("rb") as handle:
                 data = tomllib.load(handle)
         except OSError as exc:
-            raise ConfigurationError("lecture de %s impossible : %s" % (path, exc)) from exc
+            raise ConfigurationError("cannot read %s: %s" % (path, exc)) from exc
         except Exception as exc:
-            raise ConfigurationError("config.toml invalide (%s) : %s" % (path, exc)) from exc
+            raise ConfigurationError("invalid config.toml (%s): %s" % (path, exc)) from exc
         if not isinstance(data, dict):
             raise ConfigurationError(
-                "config.toml invalide (%s) : la racine doit être une table" % path
+                "invalid config.toml (%s): the root must be a table" % path
             )
         return data
 
@@ -87,7 +87,7 @@ class TomlFileLoader:
 
 
 class ConfigFileLocator:
-    """Découvre les fichiers TOML à charger, dans l'ordre de fusion."""
+    """Discover the TOML files to load, in merge order."""
 
     def __init__(self, project_dir: Path | None = None) -> None:
         self.project_dir = (project_dir or project_directory()).resolve()
@@ -96,7 +96,7 @@ class ConfigFileLocator:
         if explicit:
             path = Path(explicit).expanduser().resolve()
             if not path.is_file():
-                raise ConfigurationError("fichier de configuration introuvable : %s" % path)
+                raise ConfigurationError("configuration file not found: %s" % path)
             return [path]
 
         env_path = (os.environ.get("ODYSEE_CONFIG") or "").strip()
@@ -104,7 +104,7 @@ class ConfigFileLocator:
             path = Path(env_path).expanduser().resolve()
             if not path.is_file():
                 raise ConfigurationError(
-                    "ODYSEE_CONFIG pointe vers un fichier introuvable : %s" % path
+                    "ODYSEE_CONFIG points to a missing file: %s" % path
                 )
             return [path]
 
@@ -117,12 +117,12 @@ class ConfigFileLocator:
 
 
 # ---------------------------------------------------------------------------
-# Fichiers .env
+# .env files
 # ---------------------------------------------------------------------------
 
 
 def unquote_dotenv_value(value: str) -> str:
-    """Retire les guillemets et interprète les échappements d'une valeur .env."""
+    """Strip quotes and interpret escapes in a .env value."""
     value = value.strip()
     if len(value) < 2 or value[0] not in ("'", '"') or value[-1] != value[0]:
         return value
@@ -144,7 +144,7 @@ def unquote_dotenv_value(value: str) -> str:
 
 
 class DotEnvLoader:
-    """Charge un fichier ``.env`` simple, sans dépendance externe."""
+    """Load a simple ``.env`` file without external dependencies."""
 
     _KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -152,11 +152,11 @@ class DotEnvLoader:
         self.project_dir = (project_dir or project_directory()).resolve()
 
     def discover(self, explicit: str | None, config_files: Iterable[Path]) -> list[Path]:
-        """Retourne les fichiers .env à charger, sans doublon."""
+        """Return the .env files to load, without duplicates."""
         if explicit:
             path = Path(explicit).expanduser().resolve()
             if not path.is_file():
-                raise ConfigurationError("fichier .env introuvable : %s" % path)
+                raise ConfigurationError(".env file not found: %s" % path)
             return [path]
 
         candidates = [Path.cwd() / DEFAULT_ENV_FILENAME, self.project_dir / DEFAULT_ENV_FILENAME]
@@ -174,14 +174,14 @@ class DotEnvLoader:
         return files
 
     def load(self, path: Path, override: bool = False) -> dict[str, str]:
-        """Charge les variables d'un fichier .env dans l'environnement."""
+        """Load variables from a .env file into the environment."""
         loaded: dict[str, str] = {}
         if not path.is_file():
             return loaded
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
         except OSError as exc:
-            warn("lecture de %s impossible : %s" % (path, exc))
+            warn("cannot read %s: %s" % (path, exc))
             return loaded
 
         for raw_line in lines:
@@ -210,17 +210,17 @@ class DotEnvLoader:
 
 
 # ---------------------------------------------------------------------------
-# Configuration d'exécution
+# Runtime configuration
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class RuntimeConfig:
-    """Configuration fusionnée et chemins associés.
+    """Merged configuration and associated paths.
 
-    ``data`` contient le résultat de la fusion des TOML. ``config_files`` et
-    ``env_files`` servent aux messages d'information et à la résolution des
-    chemins relatifs (vignettes, etc.).
+    ``data`` contains the result of merging the TOML files. ``config_files``
+    and ``env_files`` are used for informational messages and for resolving
+    relative paths (thumbnails, etc.).
     """
 
     data: dict[str, Any] = field(default_factory=dict)
@@ -233,7 +233,7 @@ class RuntimeConfig:
         return self.config_files[0].parent if self.config_files else None
 
     def section(self, *keys: str) -> dict[str, Any]:
-        """Retourne une table imbriquée, ou ``{}`` si elle n'existe pas."""
+        """Return a nested table, or ``{}`` if it does not exist."""
         value: Any = self.data
         for key in keys:
             if not isinstance(value, dict):
@@ -242,7 +242,7 @@ class RuntimeConfig:
         return value if isinstance(value, dict) else {}
 
     def value(self, section: str, key: str, default: Any = None) -> Any:
-        """Retourne une valeur d'une section, ou ``default``."""
+        """Return a value from a section, or ``default``."""
         data = self.section(section)
         value = data.get(key)
         return default if value is None else value
@@ -254,7 +254,7 @@ class RuntimeConfig:
         env_path: str | None = None,
         project_dir: Path | None = None,
     ) -> "RuntimeConfig":
-        """Découvre, charge puis fusionne ``.env`` et les fichiers TOML."""
+        """Discover, load, then merge ``.env`` and the TOML files."""
         root = (project_dir or project_directory()).resolve()
         locator = ConfigFileLocator(root)
         config_files = locator.discover(config_path)
@@ -273,18 +273,18 @@ class RuntimeConfig:
 
 
 def project_directory() -> Path:
-    """Retourne la racine du dépôt (le parent du paquet)."""
+    """Return the repository root (the parent of the package)."""
     return Path(__file__).resolve().parent.parent
 
 
 # ---------------------------------------------------------------------------
-# Profils de préparation
+# Preparation profiles
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class ProfileMatch:
-    """Résultat de la recherche d'un profil pour un fichier vidéo."""
+    """Result of looking up a profile for a video file."""
 
     key: str
     data: dict[str, Any]
@@ -296,7 +296,7 @@ class ProfileMatch:
 
 
 class ProfileRegistry:
-    """Résout le profil de configuration correspondant à un nom de fichier."""
+    """Resolve the configuration profile matching a file name."""
 
     def __init__(self, profiles: dict[str, Any] | None = None) -> None:
         self._profiles: dict[str, Any] = profiles or {}
@@ -314,10 +314,10 @@ class ProfileRegistry:
         return self._profiles
 
     def find(self, base_name: str, requested: str | None = None) -> ProfileMatch:
-        """Trouve un profil explicite ou par préfixe d'identifiant.
+        """Find an explicit profile or one matching an identifier prefix.
 
-        En cas de plusieurs préfixes compatibles, le plus long gagne : un profil
-        ``le.maillon.faible.`` est ainsi préféré à un profil ``le.``.
+        When several prefixes match, the longest one wins: a profile named
+        ``le.maillon.faible.`` is preferred over a profile named ``le.``.
         """
         if requested:
             for key, value in self._profiles.items():
@@ -325,12 +325,12 @@ class ProfileRegistry:
                     continue
                 if not isinstance(value, dict):
                     raise ConfigurationError(
-                        "profil %r invalide dans config.toml" % requested
+                        "invalid profile %r in config.toml" % requested
                     )
                 return ProfileMatch(str(key), value, True)
-            available = ", ".join(sorted(str(key) for key in self._profiles)) or "(aucun)"
+            available = ", ".join(sorted(str(key) for key in self._profiles)) or "(none)"
             raise ConfigurationError(
-                "profil %r introuvable. Profils disponibles : %s"
+                "profile %r not found. Available profiles: %s"
                 % (requested, available)
             )
 
@@ -349,7 +349,7 @@ class ProfileRegistry:
         matches.sort(key=lambda item: item[0], reverse=True)
         if len(matches) > 1:
             warn(
-                "plusieurs profils correspondent à %s : %s ; profil retenu : %s"
+                "several profiles match %s: %s; selected profile: %s"
                 % (
                     base_name,
                     ", ".join(item[1] for item in matches),
@@ -359,13 +359,13 @@ class ProfileRegistry:
         return ProfileMatch(matches[0][1], matches[0][2], True)
 
     def available_identifiers(self) -> str:
-        """Liste lisible des identifiants, pour les messages d'erreur."""
+        """Readable list of identifiers, for error messages."""
         identifiers = [
             str(item.get("identifier") or key)
             for key, item in self._profiles.items()
             if isinstance(item, dict)
         ]
-        return ", ".join(identifiers) or "(aucun)"
+        return ", ".join(identifiers) or "(none)"
 
 
 __all__ = [

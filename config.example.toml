@@ -1,11 +1,11 @@
-# Exemple de configuration pour odysee_prepare_upload.py et odysee_tus_upload.py.
-# Copiez ce fichier en config.toml (ou config.toml.local) et adaptez-le.
-# Ne commitez jamais un fichier contenant de vrais identifiants.
+# Example configuration for odysee_prepare_upload.py and odysee_upload.py.
+# Copy this file to config.toml (or config.toml.local) and adapt it.
+# Never commit a file containing real credentials.
 
 [user]
-# Les variables d'environnement et le fichier .env ont priorité sur ces valeurs.
-email = "mon-compte@example.com"
-password = "mot-de-passe"
+# Environment variables and the .env file take priority over these values.
+email = "my-account@example.com"
+password = "password"
 
 [files]
 video_format = ".mp4"
@@ -13,9 +13,9 @@ excluded = []
 thumbnail_path = "./data/"
 
 [upload]
-channel = "Ma chaîne principale"
-channel_url = "@ma-chaine-principale"
-channel_url2 = "@ma-chaine-secondaire"
+channel = "My main channel"
+channel_url = "@my-main-channel"
+channel_url2 = "@my-secondary-channel"
 deposit = 0.01
 price = false
 language = "fr"
@@ -23,23 +23,23 @@ license_type = "creativeCommons"
 license_notice = "Attribution 4.0 International"
 
 [common]
-telegram_url = "https://t.me/exemple"
-download_url = "https://example.com/telechargements"
-odysee_url = "https://odysee.com/@ma-chaine-principale:5"
-odysee_url2 = "https://odysee.com/@ma-chaine-secondaire:6"
+telegram_url = "https://t.me/example"
+download_url = "https://example.com/downloads"
+odysee_url = "https://odysee.com/@my-main-channel:5"
+odysee_url2 = "https://odysee.com/@my-secondary-channel:6"
 
-# {content} est remplacé par la description du profil.
+# {content} is replaced by the profile description.
 description_template = """
 {content}
 
-Liens utiles :
+Useful links:
 
-- groupe communautaire (telegram) : {telegram_url}
-- chaîne principale : {odysee_url}
-- chaîne secondaire : {odysee_url2}
-- téléchargements : {download_url}
+- community group (telegram): {telegram_url}
+- main channel: {odysee_url}
+- secondary channel: {odysee_url2}
+- downloads: {download_url}
 
-> Aucune affiliation ni partenariat avec le contenu présenté.
+> No affiliation or partnership with the content presented.
 """
 
 [profiles.cpva]
@@ -50,18 +50,18 @@ tags = ["ca peut vous arriver", "julien courbet", "m6"]
 description = """
 Émission « Ça Peut Vous Arriver » présentée par Julien Courbet sur RTL/M6.
 """
-# title_channel = "Le Gang de Courbet"  # facultatif : force le suffixe du titre
+# title_channel = "Le Gang de Courbet"  # optional: forces the title suffix
 
 [profiles.lemaillonfaible]
 identifier = "le.maillon.faible."
 pretty_name = "Le maillon faible |"
 thumbnail_path = "le.maillon.faible.jpg"
 tags = ["le maillon faible", "m6", "documentaire"]
-channel = "Ma chaîne secondaire"
+channel = "My secondary channel"
 description = """
 Émission « Le maillon faible ».
 """
 
-# Facultatif : utilisé uniquement par le mode --odysync.
+# Optional: only used by the --odysync mode.
 [odysync]
-# access_token = "token IAPI OdyseeSync"
+# access_token = "OdyseeSync IAPI token"

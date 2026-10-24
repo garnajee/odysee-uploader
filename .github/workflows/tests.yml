@@ -16,21 +16,21 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
 
     steps:
-      - name: Récupérer le dépôt
+      - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Installer Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Vérifier la syntaxe
+      - name: Check syntax
         run: >-
           python -m compileall -q
           odysee_uploader
           odysee_prepare_upload.py
-          odysee_tus_upload.py
+          odysee_upload.py
           tests
 
-      - name: Exécuter les tests hors ligne
+      - name: Run offline tests
         run: python -m unittest discover -s tests -v

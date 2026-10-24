@@ -1,4 +1,4 @@
-"""Petites fonctions utilitaires sans dépendance métier."""
+"""Small utility functions without business logic."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Temps et fichiers
+# Time and files
 # ---------------------------------------------------------------------------
 
 
 def rfc3339_now() -> str:
-    """Retourne l'instant courant en RFC 3339 avec une précision nanoseconde."""
+    """Return the current instant in RFC 3339 with nanosecond precision."""
     nanoseconds = time.time_ns()
     seconds, fraction = divmod(nanoseconds, 1_000_000_000)
     moment = datetime.fromtimestamp(seconds, timezone.utc)
@@ -27,12 +27,12 @@ def rfc3339_now() -> str:
 
 
 def utc_now_iso() -> str:
-    """Retourne l'instant courant en ISO 8601 UTC (métadonnées JSON)."""
+    """Return the current UTC instant in ISO 8601 format (JSON metadata)."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def sha256_file(path: Path) -> str:
-    """Calcule le SHA-256 d'un fichier sans le charger entièrement en mémoire."""
+    """Compute a file's SHA-256 without loading it entirely into memory."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -41,7 +41,7 @@ def sha256_file(path: Path) -> str:
 
 
 def read_json(path: Path) -> dict[str, Any]:
-    """Lit un objet JSON, ou retourne ``{}`` si le fichier est absent/invalide."""
+    """Read a JSON object, or return ``{}`` if the file is missing/invalid."""
     if not path.exists():
         return {}
     try:
@@ -52,7 +52,7 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 def write_json_atomic(path: Path, data: dict[str, Any], mode: int | None = None) -> None:
-    """Écrit un JSON de façon atomique (fichier temporaire puis ``os.replace``)."""
+    """Write JSON atomically (temporary file, then ``os.replace``)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     if mode is not None:
@@ -74,7 +74,7 @@ def write_json_atomic(path: Path, data: dict[str, Any], mode: int | None = None)
 
 
 def write_text_atomic(path: Path, text: str) -> None:
-    """Écrit un texte de façon atomique."""
+    """Write text atomically."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(text, encoding="utf-8")
@@ -82,31 +82,31 @@ def write_text_atomic(path: Path, text: str) -> None:
 
 
 def guess_mime_type(path: Path) -> str:
-    """Devine le type MIME d'un fichier, avec un repli générique."""
+    """Guess a file's MIME type, with a generic fallback."""
     mime, _ = mimetypes.guess_type(path.name)
     return mime or "application/octet-stream"
 
 
 # ---------------------------------------------------------------------------
-# Affichage et plateforme
+# Display and platform
 # ---------------------------------------------------------------------------
 
 
 def format_bytes(value: int) -> str:
-    """Formate un nombre d'octets en unités lisibles (Kio, Mio, Gio...)."""
-    units = ["o", "Kio", "Mio", "Gio", "Tio"]
+    """Format a byte count in readable units (KiB, MiB, GiB...)."""
+    units = ["B", "KiB", "MiB", "GiB", "TiB"]
     number = float(value)
     for unit in units:
         if number < 1024.0 or unit == units[-1]:
-            if unit == "o":
+            if unit == "B":
                 return "%d %s" % (int(number), unit)
             return "%.2f %s" % (number, unit)
         number /= 1024.0
-    return "%d o" % value
+    return "%d B" % value
 
 
 def go_platform() -> str:
-    """Reproduit le format de plateforme utilisé par le client Go OdyseeSync."""
+    """Reproduce the platform format used by the OdyseeSync Go client."""
     system = platform.system().lower()
     machine = platform.machine().lower()
     os_name = {"darwin": "darwin", "linux": "linux", "windows": "windows"}.get(
@@ -124,12 +124,12 @@ def go_platform() -> str:
 
 
 def make_user_agent(app_version: str, app_platform: str) -> str:
-    """Construit le User-Agent du transport OdyseeSync."""
+    """Build the User-Agent for the OdyseeSync transport."""
     return "OdySync/%s (%s)" % (app_version or "unknown", app_platform)
 
 
 def build_access_token(access_token: str, channel_id: str) -> str:
-    """Encode le couple token/channel_id attendu par Receptacle."""
+    """Encode the token/channel_id pair expected by Receptacle."""
     raw = ("%s:%s" % (access_token, channel_id)).encode("utf-8")
     return base64.b64encode(raw).decode("ascii")
 

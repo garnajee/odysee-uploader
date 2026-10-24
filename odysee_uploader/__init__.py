@@ -1,15 +1,15 @@
-"""Préparation et publication de vidéos sur Odysee.
+"""Video preparation and publishing for Odysee.
 
-Le paquet est volontairement découpé en modules à responsabilité unique :
+The package is deliberately split into modules with a single responsibility:
 
-- :mod:`odysee_uploader.config` : découverte et fusion de la configuration ;
-- :mod:`odysee_uploader.metadata` : construction des métadonnées de claim ;
-- :mod:`odysee_uploader.media` : interrogation et conversion ffmpeg ;
-- :mod:`odysee_uploader.preparation` : orchestration de la préparation ;
-- :mod:`odysee_uploader.http` / :mod:`odysee_uploader.tus` : transport ;
-- :mod:`odysee_uploader.auth` / :mod:`odysee_uploader.channels` : compte ;
-- :mod:`odysee_uploader.publishing` : publication d'un claim Odysee ;
-- :mod:`odysee_uploader.odysync` : transport historique OdyseeSync.
+- :mod:`odysee_uploader.config`: configuration discovery and merging;
+- :mod:`odysee_uploader.metadata`: claim metadata construction;
+- :mod:`odysee_uploader.media`: ffmpeg probing and conversion;
+- :mod:`odysee_uploader.preparation`: preparation orchestration;
+- :mod:`odysee_uploader.http` / :mod:`odysee_uploader.tus`: transport;
+- :mod:`odysee_uploader.auth` / :mod:`odysee_uploader.channels`: account;
+- :mod:`odysee_uploader.publishing`: Odysee claim publishing;
+- :mod:`odysee_uploader.odysync`: historical OdyseeSync transport.
 """
 
 from __future__ import annotations

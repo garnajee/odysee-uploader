@@ -1,4 +1,4 @@
-"""Affichage de la progression d'un upload."""
+"""Upload progress display."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from .util import format_bytes
 
 
 class ProgressPrinter:
-    """Affiche pourcentage, débit et volumes sur ``stderr``.
+    """Display percentage, throughput, and volumes on ``stderr``.
 
-    L'affichage est limité à deux rafraîchissements par seconde pour ne pas
-    saturer les terminaux et les logs CI.
+    The display is throttled to two refreshes per second to avoid flooding
+    terminals and CI logs.
     """
 
     def __init__(self, total: int, label: str = "upload") -> None:
@@ -25,7 +25,7 @@ class ProgressPrinter:
     def __call__(self, value: int) -> None:
         now = time.time()
         if value < self.last_value:
-            # Reprise après retry : on accepte la baisse sans spammer.
+            # Resume after a retry: accept the lower value without spamming.
             self.last_value = value
         if now - self.last_time < 0.5 and value < self.total:
             return
@@ -36,7 +36,7 @@ class ProgressPrinter:
         elapsed = max(0.001, now - self.start_time)
         speed = value / elapsed
         print(
-            "\r  %s : %6.2f%%  %s / %s  (%s/s)"
+            "\r  %s: %6.2f%%  %s / %s  (%s/s)"
             % (
                 self.label,
                 percent,

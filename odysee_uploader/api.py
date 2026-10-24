@@ -1,4 +1,4 @@
-"""Utilitaires communs aux API JSON d'Odysee."""
+"""Utilities shared by Odysee JSON APIs."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from .http import HttpResponse
 
 
 def json_payload(response: HttpResponse, label: str) -> dict[str, Any]:
-    """Décode une réponse JSON d'API ou produit une erreur contextualisée."""
+    """Decode a JSON API response or raise a contextualized error."""
     try:
         payload = json.loads(response.body.decode("utf-8"))
     except Exception as exc:
         raise OdyseeUploaderError(
-            "%s : réponse non JSON (HTTP %d) : %s"
+            "%s: non-JSON response (HTTP %d): %s"
             % (
                 label,
                 response.status,
@@ -23,12 +23,12 @@ def json_payload(response: HttpResponse, label: str) -> dict[str, Any]:
             )
         ) from exc
     if not isinstance(payload, dict):
-        raise OdyseeUploaderError("%s : réponse JSON inattendue" % label)
+        raise OdyseeUploaderError("%s: unexpected JSON response" % label)
     return payload
 
 
 def jsonrpc_error_message(payload: dict[str, Any]) -> str:
-    """Extrait un message lisible d'une erreur JSON-RPC."""
+    """Extract a readable message from a JSON-RPC error."""
     error = payload.get("error")
     if isinstance(error, dict):
         return str(error.get("message") or error)

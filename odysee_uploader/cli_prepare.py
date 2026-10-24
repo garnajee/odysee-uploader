@@ -1,4 +1,4 @@
-"""Point d'entrée CLI du script de préparation."""
+"""CLI entry point for the preparation script."""
 
 from __future__ import annotations
 
@@ -14,89 +14,89 @@ from .preparation import PreparationOptions, VideoPreparer
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construit le parseur d'arguments du script de préparation."""
+    """Build the preparation script argument parser."""
     parser = argparse.ArgumentParser(
         description=(
-            "Prépare une vidéo pour Odysee : profil config.toml, titre, "
-            "description, tags, vignette, conversion MP4 H.264/AAC et "
-            "métadonnées JSON."
+            "Prepare a video for Odysee: config.toml profile, title, "
+            "description, tags, thumbnail, H.264/AAC MP4 conversion, and "
+            "JSON metadata."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Exemples :\n"
+            "Examples:\n"
             "  %(prog)s video.mkv --config config.toml\n"
             "  %(prog)s video.mkv --config config.toml --dry-run\n"
             "  %(prog)s video.mkv --profile cpva --force\n"
             "\n"
-            "Puis :\n"
-            "  odysee_tus_upload.py video.mp4 --metadata video.upload.json\n"
+            "Then:\n"
+            "  odysee_upload.py video.mp4 --metadata video.upload.json\n"
         ),
     )
-    parser.add_argument("video", metavar="VIDÉO", help="fichier vidéo source")
+    parser.add_argument("video", metavar="VIDEO", help="source video file")
     parser.add_argument(
         "--config",
         metavar="TOML",
         help=(
-            "config.toml à utiliser (défaut : config.toml et config.toml.local "
-            "du dossier courant, puis de la racine du dépôt)"
+            "config.toml to use (default: config.toml and config.toml.local "
+            "from the current directory, then from the repository root)"
         ),
     )
-    parser.add_argument("--profile", help="profil explicite de [profiles]")
+    parser.add_argument("--profile", help="explicit [profiles] entry")
     parser.add_argument(
         "--require-profile",
         action="store_true",
-        help="échouer si aucun profil ne correspond au nom du fichier",
+        help="fail when no profile matches the file name",
     )
-    parser.add_argument("--title", help="forcer le titre Odysee")
-    parser.add_argument("--name", help="forcer le nom du claim")
+    parser.add_argument("--title", help="override the Odysee title")
+    parser.add_argument("--name", help="override the claim name")
     parser.add_argument(
         "--description",
         default=None,
-        help="forcer la description (sinon profil + template)",
+        help="override the description (otherwise profile + template)",
     )
     parser.add_argument(
         "--tag",
         action="append",
-        help="tag supplémentaire (répétable ou séparé par des virgules)",
+        help="additional tag (repeatable or comma-separated)",
     )
-    parser.add_argument("--channel", help="forcer la chaîne cible")
-    parser.add_argument("--thumbnail", help="forcer le chemin de la vignette")
-    parser.add_argument("--language", help="forcer la langue (ex. fr)")
-    parser.add_argument("--license", help="forcer la licence")
-    parser.add_argument("--bid", help="forcer le dépôt en LBC")
+    parser.add_argument("--channel", help="override the target channel")
+    parser.add_argument("--thumbnail", help="override the thumbnail path")
+    parser.add_argument("--language", help="override the language (e.g. en)")
+    parser.add_argument("--license", help="override the license")
+    parser.add_argument("--bid", help="override the LBC bid")
     parser.add_argument(
         "--output",
         metavar="MP4",
-        help="chemin du MP4 préparé (défaut : <nom>.mp4 à côté de la source)",
+        help="path of the prepared MP4 (default: <name>.mp4 next to the source)",
     )
     parser.add_argument(
         "--metadata-out",
         metavar="JSON",
-        help="chemin du JSON (défaut : <nom>.upload.json à côté du MP4)",
+        help="JSON path (default: <name>.upload.json next to the MP4)",
     )
     parser.add_argument(
         "--no-write",
         action="store_true",
-        help="ne pas écrire le fichier de métadonnées",
+        help="do not write the metadata file",
     )
     parser.add_argument(
         "--no-transcode",
         action="store_true",
-        help="refuser le réencodage (un remux MP4 reste autorisé)",
+        help="refuse re-encoding (an MP4 remux is still allowed)",
     )
     parser.add_argument(
         "--force",
         action="store_true",
-        help="refaire la conversion même si le MP4 existe déjà",
+        help="run the conversion again even if the MP4 already exists",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="calculer les métadonnées sans convertir la vidéo",
+        help="compute metadata without converting the video",
     )
-    parser.add_argument("--ffmpeg", default="ffmpeg", help="chemin de ffmpeg")
-    parser.add_argument("--ffprobe", default="ffprobe", help="chemin de ffprobe")
-    parser.add_argument("--json", action="store_true", help="sortie JSON sur stdout")
+    parser.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg path")
+    parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe path")
+    parser.add_argument("--json", action="store_true", help="JSON output on stdout")
     return parser
 
 
@@ -104,7 +104,7 @@ def main(
     argv: Sequence[str] | None = None,
     project_dir: Path | None = None,
 ) -> int:
-    """Exécute la préparation et retourne un code de sortie Unix."""
+    """Run preparation and return a Unix exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -143,45 +143,45 @@ def main(
             return 0
 
         print()
-        print("Préparation terminée.")
+        print("Preparation complete.")
         print("  Source     : %s" % result.source)
-        print("  Vidéo      : %s" % result.video)
-        print("  Traitement : %s" % result.action)
-        print("  Profil     : %s" % (metadata["profile"] or "(générique)"))
-        print("  Titre      : %s" % metadata["title"])
+        print("  Video      : %s" % result.video)
+        print("  Action     : %s" % result.action)
+        print("  Profile    : %s" % (metadata["profile"] or "(generic)"))
+        print("  Title      : %s" % metadata["title"])
         print("  Claim      : %s" % metadata["name"])
-        print("  Chaîne     : %s" % (metadata["channel"] or "(chaîne principale)"))
-        print("  Langue     : %s" % metadata["language"])
-        print("  Licence    : %s" % metadata["license"])
-        print("  Dépôt      : %s LBC" % metadata["bid"])
-        print("  Tags       : %s" % (", ".join(metadata["tags"]) or "(aucun)"))
-        print("  Vignette   : %s" % (metadata["thumbnail_path"] or "(aucune)"))
+        print("  Channel    : %s" % (metadata["channel"] or "(main channel)"))
+        print("  Language   : %s" % metadata["language"])
+        print("  License    : %s" % metadata["license"])
+        print("  Bid        : %s LBC" % metadata["bid"])
+        print("  Tags       : %s" % (", ".join(metadata["tags"]) or "(none)"))
+        print("  Thumbnail  : %s" % (metadata["thumbnail_path"] or "(none)"))
         if result.metadata_path:
             print(
-                "  Métadonnées: %s%s"
+                "  Metadata   : %s%s"
                 % (
                     result.metadata_path,
-                    " (simulation, non écrit)" if args.dry_run else "",
+                    " (simulation, not written)" if args.dry_run else "",
                 )
             )
 
         if args.dry_run:
             print()
-            print("Simulation : aucun fichier vidéo ni JSON n'a été écrit.")
+            print("Simulation: no video or JSON file was written.")
         else:
             print()
-            print("Pour publier :")
+            print("To publish:")
             print(
-                "  python3 odysee_tus_upload.py %s --metadata %s"
+                "  python3 odysee_upload.py %s --metadata %s"
                 % (result.video, result.metadata_path or "<metadata.json>")
             )
         return 0
 
     except OdyseeUploaderError as exc:
-        print("Erreur : %s" % exc, file=sys.stderr)
+        print("Error: %s" % exc, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nInterrompu.", file=sys.stderr)
+        print("\nInterrupted.", file=sys.stderr)
         return 130
 
 

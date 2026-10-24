@@ -1,4 +1,4 @@
-"""Tests de compatibilité média et de construction des commandes ffmpeg."""
+"""Tests for media compatibility and ffmpeg command construction."""
 
 from __future__ import annotations
 
@@ -183,7 +183,7 @@ class MediaPreparerTests(unittest.TestCase):
 
     class FailingConverter:
         def convert(self, *args, **kwargs):
-            raise AssertionError("le convertisseur ne doit pas être appelé")
+            raise AssertionError("the converter must not be called")
 
     def test_dry_run_reports_remux_without_converting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

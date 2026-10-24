@@ -1,4 +1,4 @@
-"""Tests du protocole TUS et de la reprise d'upload."""
+"""Tests for the TUS protocol and upload resume."""
 
 from __future__ import annotations
 

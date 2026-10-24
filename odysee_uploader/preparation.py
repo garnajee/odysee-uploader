@@ -1,7 +1,7 @@
-"""Orchestration de la préparation d'une vidéo.
+"""Orchestration of video preparation.
 
-Ce module relie la configuration, la conversion média et la construction des
-métadonnées. Il ne contient aucune logique de connexion à Odysee.
+This module connects configuration, media conversion, and metadata
+construction. It contains no Odysee connection logic.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .util import write_json_atomic
 
 @dataclass
 class PreparationOptions:
-    """Options de haut niveau du script de préparation."""
+    """High-level options for the preparation script."""
 
     config_path: str | None = None
     overrides: MetadataOverrides = field(default_factory=MetadataOverrides)
@@ -41,7 +41,7 @@ class PreparationOptions:
 
 @dataclass
 class PreparationResult:
-    """Résultat complet d'une préparation, pour l'affichage CLI."""
+    """Complete preparation result, for CLI display."""
 
     source: Path
     video: Path
@@ -53,7 +53,7 @@ class PreparationResult:
 
 
 class VideoPreparer:
-    """Prépare un fichier vidéo et écrit ses métadonnées JSON."""
+    """Prepare a video file and write its JSON metadata."""
 
     def __init__(
         self,
@@ -66,11 +66,11 @@ class VideoPreparer:
     def run(self, source: Path) -> PreparationResult:
         source = source.expanduser().resolve()
         if not source.is_file():
-            raise PreparationError("vidéo introuvable : %s" % source)
+            raise PreparationError("video not found: %s" % source)
         if source.suffix.lower() not in VIDEO_EXTENSIONS:
             raise PreparationError(
-                "extension vidéo non reconnue : %s (attendu : %s)"
-                % (source.suffix or "(aucune)", ", ".join(VIDEO_EXTENSIONS))
+                "unrecognized video extension: %s (expected: %s)"
+                % (source.suffix or "(none)", ", ".join(VIDEO_EXTENSIONS))
             )
 
         ffmpeg = BinaryLocator.find(self.options.ffmpeg, "ffmpeg")
@@ -81,9 +81,9 @@ class VideoPreparer:
             project_dir=self.project_dir,
         )
         if runtime.config_files:
-            info("Configuration : %s" % ", ".join(str(path) for path in runtime.config_files))
+            info("Configuration: %s" % ", ".join(str(path) for path in runtime.config_files))
         else:
-            warn("aucun config.toml trouvé : préparation générique")
+            warn("no config.toml found: using generic preparation")
 
         output = self._resolve_output(source)
         probe = MediaProbe(ffprobe)
@@ -127,7 +127,7 @@ class VideoPreparer:
             else source.with_suffix(".mp4")
         )
         if output.suffix.lower() != ".mp4":
-            raise PreparationError("le fichier préparé doit avoir l'extension .mp4")
+            raise PreparationError("the prepared file must have a .mp4 extension")
         if output == source and source.suffix.lower() != ".mp4":
             output = source.with_suffix(".mp4")
         return output

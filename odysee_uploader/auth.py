@@ -1,18 +1,18 @@
-"""Authentification web Odysee et cache de session.
+"""Odysee web authentication and session cache.
 
-Le mot de passe n'est jamais écrit sur disque. Le cache ne contient que :
+The password is never written to disk. The cache contains only:
 
-- l'email ;
-- le token de session ;
-- l'état ``authenticated`` ;
-- l'identifiant utilisateur et la date de mise à jour.
+- the email;
+- the session token;
+- the ``authenticated`` state;
+- the user identifier and the update timestamp.
 
-Stratégie de connexion :
+Login strategy:
 
-1. token explicite fourni : il est vérifié ;
-2. token en cache pour cet email : il est vérifié ;
-3. sinon : création d'un utilisateur anonyme (``/user/new``), connexion
-   (``/user/signin``), puis vérification (``/user/me``).
+1. explicit token supplied: it is verified;
+2. cached token for that email: it is verified;
+3. otherwise: create an anonymous user (``/user/new``), sign in
+   (``/user/signin``), then verify (``/user/me``).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from .util import rfc3339_now
 
 
 class LbryWebApi:
-    """Client de l'API web LBRY/Odysee (formulaire urlencodé)."""
+    """LBRY/Odysee web API client (URL-encoded form)."""
 
     def __init__(
         self,
@@ -74,15 +74,15 @@ class LbryWebApi:
         response = self.http.request(
             "POST", url, headers=headers, body=body, timeout=self.timeout
         )
-        payload = json_payload(response, "API LBRY %s" % endpoint)
+        payload = json_payload(response, "LBRY API %s" % endpoint)
 
         if response.status in (401, 403):
             raise AuthenticationError(
-                "API LBRY %s : %s"
-                % (endpoint, payload.get("error") or "authentification refusée")
+                "LBRY API %s: %s"
+                % (endpoint, payload.get("error") or "authentication denied")
             )
         if payload.get("success") is False:
-            error = str(payload.get("error") or "erreur inconnue")
+            error = str(payload.get("error") or "unknown error")
             lowered = error.lower()
             if (
                 response.status == 409
@@ -91,10 +91,10 @@ class LbryWebApi:
                 or "email" in lowered
             ):
                 raise AuthenticationError(error)
-            raise OdyseeUploaderError("API LBRY %s : %s" % (endpoint, error))
+            raise OdyseeUploaderError("LBRY API %s: %s" % (endpoint, error))
         if response.status >= 400:
             raise HttpError(
-                "API LBRY %s a renvoyé HTTP %d : %s"
+                "LBRY API %s returned HTTP %d: %s"
                 % (
                     endpoint,
                     response.status,
@@ -108,7 +108,7 @@ class LbryWebApi:
 
 
 def extract_auth_token(data: Any) -> str:
-    """Cherche un token dans les différentes formes de réponse Odysee."""
+    """Look for a token in the various Odysee response shapes."""
     if isinstance(data, str):
         return data.strip()
     if not isinstance(data, dict):
@@ -125,7 +125,7 @@ def extract_auth_token(data: Any) -> str:
 
 
 def user_is_authenticated(user: Any) -> bool:
-    """Distingue un compte connecté d'un utilisateur anonyme."""
+    """Distinguish a signed-in account from an anonymous user."""
     if not isinstance(user, dict) or user.get("id") is None:
         return False
     return bool(
@@ -137,7 +137,7 @@ def user_is_authenticated(user: Any) -> bool:
 
 
 class AuthTokenCache:
-    """Cache JSON de session, protégé par les permissions du système."""
+    """JSON session cache protected by system permissions."""
 
     def __init__(self, path: Path | None) -> None:
         self.path = path.expanduser().resolve() if path is not None else None
@@ -183,7 +183,7 @@ class AuthTokenCache:
                 pass
         except OSError as exc:
             print(
-                "  ! impossible d'écrire le cache de session %s : %s"
+                "  ! cannot write session cache %s: %s"
                 % (self.path, exc),
                 file=sys.stderr,
             )
@@ -191,7 +191,7 @@ class AuthTokenCache:
 
 @dataclass(frozen=True)
 class AuthSession:
-    """Session Odysee validée."""
+    """Validated Odysee session."""
 
     auth_token: str
     user: dict[str, Any]
@@ -199,7 +199,7 @@ class AuthSession:
 
 
 class OdyseeAuthenticator:
-    """Obtient et valide un token de session Odysee."""
+    """Obtain and validate an Odysee session token."""
 
     def __init__(
         self,
@@ -213,14 +213,14 @@ class OdyseeAuthenticator:
         self.timeout = timeout
         self.user_agent = user_agent
 
-    # -- appels unitaires ---------------------------------------------------
+    # -- individual calls ---------------------------------------------------
 
     def create_anonymous_user(self) -> str:
         data = self.api.call("user/new", {})
         token = extract_auth_token(data)
         if not token:
             raise AuthenticationError(
-                "l'API Odysee n'a pas renvoyé de token pour l'utilisateur anonyme"
+                "the Odysee API did not return a token for the anonymous user"
             )
         return token
 
@@ -235,10 +235,10 @@ class OdyseeAuthenticator:
     def fetch_current_user(self, auth_token: str) -> dict[str, Any]:
         data = self.api.call("user/me", {}, auth_token=auth_token)
         if not isinstance(data, dict):
-            raise OdyseeUploaderError("réponse /user/me inattendue")
+            raise OdyseeUploaderError("unexpected /user/me response")
         return data
 
-    # -- connexion ----------------------------------------------------------
+    # -- login --------------------------------------------------------------
 
     def login(
         self,
@@ -251,17 +251,16 @@ class OdyseeAuthenticator:
         password = password or ""
         token = (auth_token or "").strip()
 
-        # 1. Token explicite.
+        # 1. Explicit token.
         if token:
             user = self.fetch_current_user(token)
             if not user_is_authenticated(user):
                 raise AuthenticationError(
-                    "le token fourni correspond à un utilisateur anonyme "
-                    "ou non connecté"
+                    "the supplied token belongs to an anonymous or signed-out user"
                 )
             return AuthSession(auth_token=token, user=user, cached=False)
 
-        # 2. Cache local pour cet email.
+        # 2. Local cache for this email.
         if use_cache:
             cached = self.cache.read()
             if cached and str(cached.get("email") or "").lower() == email.lower():
@@ -278,25 +277,25 @@ class OdyseeAuthenticator:
                                 user=user,
                                 cached=True,
                             )
-                # Réutiliser aussi un token anonyme : cela évite de créer un
-                # nouvel utilisateur à chaque tentative de connexion.
+                # Also reuse an anonymous token: this avoids creating a new
+                # user on every login attempt.
                 token = cached_token
 
         if not email or not password:
             raise AuthenticationError(
-                "identifiants Odysee manquants : définissez ODYSEE_EMAIL et "
-                "ODYSEE_PASSWORD dans l'environnement, un fichier .env ou la "
-                "section [user] de config.toml (ou fournissez --auth-token)"
+                "missing Odysee credentials: set ODYSEE_EMAIL and "
+                "ODYSEE_PASSWORD in the environment, a .env file, or the "
+                "[user] section of config.toml (or provide --auth-token)"
             )
 
-        # 3. Création d'un utilisateur anonyme si nécessaire.
+        # 3. Create an anonymous user when needed.
         if not token:
             token = self.create_anonymous_user()
             if use_cache:
                 self._write_anonymous_cache(email, token)
 
-        # 4. Connexion. Un token anonyme trop ancien peut être refusé (401) :
-        # on le recrée une seule fois.
+        # 4. Sign in. A stale anonymous token may be rejected (401): recreate
+        # it once.
         try:
             token = self.signin_user(token, email, password)
         except AuthenticationError as exc:
@@ -313,7 +312,7 @@ class OdyseeAuthenticator:
         user = self.fetch_current_user(token)
         if not user_is_authenticated(user):
             raise AuthenticationError(
-                "connexion Odysee refusée : utilisateur non authentifié"
+                "Odysee login denied: user is not authenticated"
             )
 
         if use_cache:

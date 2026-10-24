@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Prépare une vidéo pour Odysee (conversion MP4 + métadonnées JSON).
+"""Prepare a video for Odysee (MP4 conversion + JSON metadata).
 
-Ce point d'entrée reste volontairement mince : toute la logique est dans
+This entry point is intentionally thin: all logic lives in
 ``odysee_uploader``.
 
-Exemple :
+Example:
     python3 odysee_prepare_upload.py video.mkv --config config.toml
 """
 

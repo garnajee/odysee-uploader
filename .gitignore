@@ -1,11 +1,11 @@
-# Secrets et configuration locale
+# Secrets and local configuration
 .env
 .env.*
 !.env.example
 config.toml
 config.toml.local
 
-# Médias et artefacts générés
+# Media and generated artifacts
 *.mp4
 *.mkv
 *.mov
@@ -32,7 +32,7 @@ venv/
 .ruff_cache/
 .coverage
 
-# Éditeurs et OS
+# Editors and OS
 .DS_Store
 .idea/
 .vscode/

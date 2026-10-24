@@ -1,16 +1,16 @@
-"""Transport historique OdyseeSync (ZIP + Receptacle + IAPI).
+"""Historical OdyseeSync transport (ZIP + Receptacle + IAPI).
 
-Ce mode ne publie **pas** de claim Odysee : il reproduit le transport utilisé
-par le client OdyseeSync. Le serveur Receptacle se charge ensuite de la
-publication côté backend.
+This mode does **not** publish an Odysee claim: it reproduces the transport
+used by the OdyseeSync client. The Receptacle server then handles publication
+on the backend side.
 
-Pipeline :
+Pipeline:
 
-1. fabrication d'un ZIP avec manifeste (taille + SHA-256 par fichier) ;
-2. création d'un upload TUS sur Receptacle ;
-3. envoi par blocs (25 Mio par défaut) avec reprise ;
-4. vérification HEAD (taille, offset, checksum) ;
-5. attente optionnelle des statuts Receptacle et IAPI.
+1. build a ZIP with a manifest (size + SHA-256 per file);
+2. create a TUS upload on Receptacle;
+3. send it in chunks (25 MiB by default) with resume support;
+4. verify with HEAD (size, offset, checksum);
+5. optionally wait for the Receptacle and IAPI statuses.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ from .errors import (
 )
 from .http import HttpClient
 from .progress import ProgressPrinter
-from .tus import TusClient, TusUploader
+from .tus import TusClient, TusUploader, remote_id_from_url
 from .util import (
     build_access_token,
     format_bytes,
@@ -65,12 +65,12 @@ from .util import (
 
 
 # ---------------------------------------------------------------------------
-# Base locale OdyseeSync
+# Local OdyseeSync database
 # ---------------------------------------------------------------------------
 
 
 class OdysyncDatabase:
-    """Lecture seule de la base ``odysync.sqlite`` du client de bureau."""
+    """Read-only access to the ``odysync.sqlite`` database of the desktop client."""
 
     @staticmethod
     def default_path() -> Path:
@@ -95,16 +95,16 @@ class OdysyncDatabase:
         self.path = path
 
     def load_channel(self, channel_query: str | None = None) -> dict[str, Any]:
-        """Charge les chaînes puis sélectionne celle demandée."""
+        """Load the channels, then select the requested one."""
         if not self.path.exists():
-            raise OdyseeUploaderError("base OdySync introuvable : %s" % self.path)
+            raise OdyseeUploaderError("OdySync database not found: %s" % self.path)
 
         uri = "file:%s?mode=ro" % urllib.parse.quote(str(self.path))
         try:
             conn = sqlite3.connect(uri, uri=True)
         except sqlite3.Error as exc:
             raise OdyseeUploaderError(
-                "ouverture SQLite impossible : %s" % exc
+                "cannot open the SQLite database: %s" % exc
             ) from exc
         conn.row_factory = sqlite3.Row
         try:
@@ -113,14 +113,14 @@ class OdysyncDatabase:
             ).fetchall()
         except sqlite3.Error as exc:
             raise OdyseeUploaderError(
-                "lecture de la table channels impossible : %s" % exc
+                "cannot read the channels table: %s" % exc
             ) from exc
         finally:
             conn.close()
 
         channels = [dict(row) for row in rows]
         if not channels:
-            raise OdyseeUploaderError("aucune chaîne dans %s" % self.path)
+            raise OdyseeUploaderError("no channel in %s" % self.path)
 
         if channel_query:
             needle = channel_query.strip().lower()
@@ -146,7 +146,7 @@ class OdysyncDatabase:
                     for channel in channels
                 )
                 raise OdyseeUploaderError(
-                    "chaîne %r introuvable. Chaînes disponibles : %s"
+                    "channel %r not found. Available channels: %s"
                     % (channel_query, listing)
                 )
             if len(matches) > 1:
@@ -155,8 +155,7 @@ class OdysyncDatabase:
                     for channel in matches
                 )
                 raise OdyseeUploaderError(
-                    "plusieurs chaînes correspondent à %r : %s"
-                    % (channel_query, listing)
+                    "several channels match %r: %s" % (channel_query, listing)
                 )
             return matches[0]
 
@@ -166,19 +165,19 @@ class OdysyncDatabase:
                 for channel in channels
             )
             raise OdyseeUploaderError(
-                "plusieurs chaînes dans la base ; utilisez --channel. "
-                "Disponibles : %s" % listing
+                "several channels in the database; use --channel. "
+                "Available: %s" % listing
             )
         return channels[0]
 
 
 # ---------------------------------------------------------------------------
-# Manifeste et paquet ZIP
+# Manifest and ZIP package
 # ---------------------------------------------------------------------------
 
 
 def _yaml_scalar(value: str) -> str:
-    # Une chaîne JSON entre guillemets doubles est aussi une chaîne YAML valide.
+    # A JSON string in double quotes is also a valid YAML string.
     return json.dumps(value, ensure_ascii=False)
 
 
@@ -198,7 +197,7 @@ def _parse_yaml_scalar(value: str) -> str:
 
 @dataclass
 class PackageManifest:
-    """Manifeste ``manifest.yml`` d'un paquet OdyseeSync."""
+    """``manifest.yml`` file of an OdyseeSync package."""
 
     version: str
     app_version: str
@@ -210,7 +209,7 @@ class PackageManifest:
         entries: list[dict[str, Any]] = []
         for path in files:
             if not path.is_file():
-                raise PackageError("fichier introuvable ou non régulier : %s" % path)
+                raise PackageError("file not found or not a regular file: %s" % path)
             entries.append(
                 {
                     "path": path.name,
@@ -239,7 +238,7 @@ class PackageManifest:
 
     @staticmethod
     def parse_entries(text: str) -> list[dict[str, Any]]:
-        """Parseur limité au sous-ensemble YAML du manifeste OdyseeSync."""
+        """Parser limited to the YAML subset used by the OdyseeSync manifest."""
         entries: list[dict[str, Any]] = []
         current: dict[str, Any] | None = None
         for raw_line in text.splitlines():
@@ -266,7 +265,7 @@ class PackageManifest:
 
 
 class MediaPackage:
-    """Fabrique et valide les ZIP OdyseeSync."""
+    """Build and validate OdyseeSync ZIP packages."""
 
     @staticmethod
     def _zip_info(name: str, size: int) -> zipfile.ZipInfo:
@@ -274,9 +273,9 @@ class MediaPackage:
         if now[0] < 1980:
             now = (1980, 1, 1, 0, 0, 0)
         info = zipfile.ZipInfo(filename=name, date_time=now)
-        info.compress_type = zipfile.ZIP_STORED  # méthode 0, comme zipPacker.pack
+        info.compress_type = zipfile.ZIP_STORED  # method 0, like zipPacker.pack
         info.create_system = 3  # Unix
-        info.external_attr = (0o100644 & 0xFFFF) << 16  # fichier régulier 0644
+        info.external_attr = (0o100644 & 0xFFFF) << 16  # regular 0644 file
         info.file_size = size
         return info
 
@@ -305,28 +304,28 @@ class MediaPackage:
     @staticmethod
     def validate(zip_path: Path) -> dict[str, Any]:
         if not zip_path.is_file():
-            raise PackageError("paquet introuvable : %s" % zip_path)
+            raise PackageError("package not found: %s" % zip_path)
         try:
             with zipfile.ZipFile(str(zip_path), "r") as archive:
                 names = archive.namelist()
                 if MANIFEST_NAME not in names:
                     raise PackageError(
-                        "manifeste %s absent du ZIP %s" % (MANIFEST_NAME, zip_path)
+                        "manifest %s missing from ZIP %s" % (MANIFEST_NAME, zip_path)
                     )
                 manifest_text = archive.read(MANIFEST_NAME).decode("utf-8", "replace")
                 entries = PackageManifest.parse_entries(manifest_text)
                 if not entries:
-                    raise PackageError("manifeste sans entrée 'files'")
+                    raise PackageError("manifest without a 'files' entry")
 
                 for entry in entries:
                     name = entry.get("path")
                     if not name:
-                        raise PackageError("entrée de manifeste sans chemin")
+                        raise PackageError("manifest entry without a path")
                     try:
                         info = archive.getinfo(name)
                     except KeyError as exc:
                         raise PackageError(
-                            "entrée %r déclarée dans le manifeste mais absente du ZIP"
+                            "entry %r declared in the manifest but missing from the ZIP"
                             % name
                         ) from exc
 
@@ -338,13 +337,13 @@ class MediaPackage:
                     expected_checksum = str(entry.get("checksum") or "").lower()
                     if expected_checksum and actual_checksum != expected_checksum:
                         raise PackageError(
-                            "checksum invalide pour %s : attendu %s, obtenu %s"
+                            "invalid checksum for %s: expected %s, got %s"
                             % (name, expected_checksum, actual_checksum)
                         )
                     expected_size = entry.get("size")
                     if expected_size is not None and int(expected_size) != info.file_size:
                         raise PackageError(
-                            "taille invalide pour %s : attendu %s, obtenu %s"
+                            "invalid size for %s: expected %s, got %s"
                             % (name, expected_size, info.file_size)
                         )
                 return {
@@ -353,16 +352,16 @@ class MediaPackage:
                     "names": names,
                 }
         except zipfile.BadZipFile as exc:
-            raise PackageError("ZIP invalide : %s" % exc) from exc
+            raise PackageError("invalid ZIP: %s" % exc) from exc
 
 
 # ---------------------------------------------------------------------------
-# État de reprise
+# Resume state
 # ---------------------------------------------------------------------------
 
 
 class UploadStateStore:
-    """Persiste l'URL TUS et les checksums pour reprendre un envoi."""
+    """Persist the TUS URL and checksums so an upload can be resumed."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -394,12 +393,12 @@ class UploadStateStore:
 
 
 # ---------------------------------------------------------------------------
-# Clients Receptacle et IAPI
+# Receptacle and IAPI clients
 # ---------------------------------------------------------------------------
 
 
 class ReceptacleClient:
-    """Liste et suit les uploads du service Receptacle."""
+    """List and track uploads from the Receptacle service."""
 
     def __init__(
         self,
@@ -434,12 +433,12 @@ class ReceptacleClient:
         response = self.http.request("GET", url, headers=headers, timeout=self.timeout)
         if response.status == 401:
             raise AuthenticationError(
-                "Receptacle a refusé le token (401) : %s"
+                "Receptacle rejected the token (401): %s"
                 % response.body.decode("utf-8", "replace")
             )
         if response.status != 200:
             raise HttpError(
-                "liste des uploads Receptacle échouée (HTTP %d) : %s"
+                "Receptacle upload list failed (HTTP %d): %s"
                 % (response.status, response.body.decode("utf-8", "replace")),
                 response.status,
                 response.body,
@@ -449,14 +448,14 @@ class ReceptacleClient:
             payload = json.loads(response.body.decode("utf-8"))
         except Exception as exc:
             raise OdyseeUploaderError(
-                "réponse Receptacle non JSON : %s" % exc
+                "non-JSON Receptacle response: %s" % exc
             ) from exc
         data = payload.get("data") if isinstance(payload, dict) else None
         if data is None:
             return []
         if not isinstance(data, list):
             raise OdyseeUploaderError(
-                "champ 'data' Receptacle inattendu : %r" % type(data)
+                "unexpected Receptacle 'data' field: %r" % type(data)
             )
         return [item for item in data if isinstance(item, dict)]
 
@@ -464,7 +463,7 @@ class ReceptacleClient:
         value = self.server.strip().rstrip("/")
         parsed = urllib.parse.urlsplit(value)
         if not parsed.scheme:
-            raise OdyseeUploaderError("URL Receptacle invalide : %s" % value)
+            raise OdyseeUploaderError("invalid Receptacle URL: %s" % value)
         if not parsed.path.endswith("/v1"):
             value += "/v1"
         return value
@@ -504,7 +503,7 @@ class ReceptacleClient:
                 status = str(upload.get("status") or "")
                 if status != last_status:
                     info(
-                        "  Receptacle : video_id=%s status=%s id=%s"
+                        "  Receptacle: video_id=%s status=%s id=%s"
                         % (video_id, status or "?", upload.get("id"))
                     )
                     last_status = status
@@ -512,14 +511,14 @@ class ReceptacleClient:
                     return upload
                 if status in ("failed", "error", "cancelled"):
                     raise OdyseeUploaderError(
-                        "upload Receptacle en échec : %s" % status
+                        "Receptacle upload failed: %s" % status
                     )
             time.sleep(interval)
         return None
 
 
 class IapiClient:
-    """Client de l'API IAPI utilisée par OdyseeSync."""
+    """Client for the IAPI API used by OdyseeSync."""
 
     def __init__(
         self,
@@ -563,7 +562,7 @@ class IapiClient:
         )
         if response.status in (401, 403):
             raise AuthenticationError(
-                "IAPI a refusé le token (HTTP %d) : %s"
+                "IAPI rejected the token (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -571,7 +570,7 @@ class IapiClient:
             )
         if response.status >= 400:
             raise HttpError(
-                "IAPI a renvoyé une erreur (HTTP %d) : %s"
+                "IAPI returned an error (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
@@ -584,18 +583,18 @@ class IapiClient:
             payload = json.loads(response.body.decode("utf-8"))
         except Exception as exc:
             raise OdyseeUploaderError(
-                "réponse IAPI non JSON (HTTP %d) : %s"
+                "non-JSON IAPI response (HTTP %d): %s"
                 % (
                     response.status,
                     response.body.decode("utf-8", "replace")[:500],
                 )
             ) from exc
         if not isinstance(payload, dict):
-            raise OdyseeUploaderError("réponse IAPI inattendue : %r" % payload)
+            raise OdyseeUploaderError("unexpected IAPI response: %r" % payload)
         if not payload.get("success"):
             raise OdyseeUploaderError(
-                "IAPI a renvoyé success=false : %s"
-                % (payload.get("error") or "erreur inconnue")
+                "IAPI returned success=false: %s"
+                % (payload.get("error") or "unknown error")
             )
         return payload.get("data")
 
@@ -604,7 +603,7 @@ class IapiClient:
         if data is None:
             return []
         if not isinstance(data, list):
-            raise OdyseeUploaderError("réponse /odysync/channels inattendue")
+            raise OdyseeUploaderError("unexpected /odysync/channels response")
         return [item for item in data if isinstance(item, dict)]
 
     def synced_videos(
@@ -622,7 +621,7 @@ class IapiClient:
         if data is None:
             return []
         if not isinstance(data, list):
-            raise OdyseeUploaderError("réponse /odysync/synced_videos inattendue")
+            raise OdyseeUploaderError("unexpected /odysync/synced_videos response")
         return [item for item in data if isinstance(item, dict)]
 
     def wait_for_published(
@@ -643,26 +642,26 @@ class IapiClient:
                     continue
                 status = str(item.get("status") or "")
                 if status != last_status:
-                    info("  IAPI : video_id=%s status=%s" % (video_id, status or "?"))
+                    info("  IAPI: video_id=%s status=%s" % (video_id, status or "?"))
                     last_status = status
                 if status == "published":
                     return item
                 if status in ("failed", "error", "rejected"):
                     raise OdyseeUploaderError(
-                        "publication IAPI en échec : %s" % status
+                        "IAPI publication failed: %s" % status
                     )
             time.sleep(interval)
         return None
 
 
 # ---------------------------------------------------------------------------
-# Identifiants et options
+# Credentials and options
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class OdysyncCredentials:
-    """Identifiants résolus pour le transport OdyseeSync."""
+    """Credentials resolved for the OdyseeSync transport."""
 
     access_token: str
     channel_id: str
@@ -670,7 +669,7 @@ class OdysyncCredentials:
 
 
 class OdysyncCredentialResolver:
-    """Résout le token IAPI et l'ID de chaîne YouTube."""
+    """Resolve the IAPI token and the YouTube channel ID."""
 
     def __init__(
         self,
@@ -709,12 +708,12 @@ class OdysyncCredentialResolver:
                 if not channel_id:
                     channel_id = str(db_channel.get("youtube_id") or "")
             elif self.options.db or self.options.channel:
-                raise OdyseeUploaderError("base OdySync introuvable : %s" % db_path)
+                raise OdyseeUploaderError("OdySync database not found: %s" % db_path)
 
         if not access_token:
             raise OdyseeUploaderError(
-                "token Odysee manquant : utilisez --access-token, "
-                "ODYSEE_ACCESS_TOKEN ou --db/--channel"
+                "missing Odysee token: use --access-token, "
+                "ODYSEE_ACCESS_TOKEN, or --db/--channel"
             )
         return OdysyncCredentials(
             access_token=access_token,
@@ -725,7 +724,7 @@ class OdysyncCredentialResolver:
 
 @dataclass
 class OdysyncOptions:
-    """Options du mode ``--odysync``."""
+    """Options for the ``--odysync`` mode."""
 
     videos: list[Path] = field(default_factory=list)
     zip: Path | None = None
@@ -756,12 +755,12 @@ class OdysyncOptions:
 
 
 # ---------------------------------------------------------------------------
-# Service OdyseeSync
+# OdyseeSync service
 # ---------------------------------------------------------------------------
 
 
 class OdyseeSyncService:
-    """Orchestre les actions ``--check-server``, ``--package-only`` et upload."""
+    """Orchestrate ``--check-server``, ``--package-only``, and upload actions."""
 
     def __init__(
         self,
@@ -776,7 +775,7 @@ class OdyseeSyncService:
             options.app_version, options.app_platform
         )
 
-    # -- actions simples ----------------------------------------------------
+    # -- simple actions -----------------------------------------------------
 
     def check_server(self) -> dict[str, Any]:
         client = TusClient(
@@ -797,7 +796,7 @@ class OdyseeSyncService:
     def package_only(self) -> dict[str, Any]:
         if not self.options.video_id and not self.options.zip:
             raise OdyseeUploaderError(
-                "--video-id est obligatoire pour nommer le paquet"
+                "--video-id is required to name the package"
             )
         zip_path, artifact_id, size, checksum = self._prepare_package()
         return {
@@ -816,24 +815,24 @@ class OdyseeSyncService:
             timeout=self.options.timeout,
         ).list_channels(credentials.access_token, self.user_agent)
 
-    # -- paquet -------------------------------------------------------------
+    # -- package ------------------------------------------------------------
 
     def _prepare_package(self) -> tuple[Path, str, int, str]:
         options = self.options
         if options.zip:
             zip_path = options.zip.expanduser().resolve()
             if not zip_path.is_file():
-                raise OdyseeUploaderError("ZIP introuvable : %s" % zip_path)
+                raise OdyseeUploaderError("ZIP not found: %s" % zip_path)
             artifact_id = options.artifact_id or zip_path.name
         else:
             if not options.videos:
                 raise OdyseeUploaderError(
-                    "aucun fichier média : utilisez --video ou --zip"
+                    "no media file: use --video or --zip"
                 )
             files = [path.expanduser().resolve() for path in options.videos]
             for path in files:
                 if not path.is_file():
-                    raise OdyseeUploaderError("fichier média introuvable : %s" % path)
+                    raise OdyseeUploaderError("media file not found: %s" % path)
 
             artifact_id = options.artifact_id or ("%s.zip" % options.video_id)
             zip_path = (
@@ -844,7 +843,7 @@ class OdyseeSyncService:
             if options.package_only or not zip_path.exists():
                 MediaPackage.create(files, zip_path, options.app_version)
             else:
-                # Un ZIP existant du même nom n'est réutilisé que s'il est valide.
+                # An existing ZIP with the same name is reused only if valid.
                 try:
                     MediaPackage.validate(zip_path)
                 except PackageError:
@@ -866,11 +865,11 @@ class OdyseeSyncService:
 
         if not channel_id:
             raise OdyseeUploaderError(
-                "channel ID YouTube manquant : utilisez --channel-id ou "
+                "missing YouTube channel ID: use --channel-id or "
                 "--channel/--db"
             )
         if not options.video_id:
-            raise OdyseeUploaderError("--video-id est obligatoire pour un upload")
+            raise OdyseeUploaderError("--video-id is required for an upload")
 
         app_platform = options.app_platform.strip() or go_platform()
         user_agent = options.user_agent or make_user_agent(
@@ -889,7 +888,7 @@ class OdyseeSyncService:
         _, max_size = client.check_server()
         if max_size is not None and size > max_size:
             raise OdyseeUploaderError(
-                "paquet de %s supérieur à la limite TUS de %s"
+                "package of %s exceeds the TUS limit of %s"
                 % (format_bytes(size), format_bytes(max_size))
             )
 
@@ -936,27 +935,27 @@ class OdyseeSyncService:
                 offset, remote_length, remote_metadata, _ = client.head(upload_url)
                 if remote_length is not None and remote_length != size:
                     raise UploadNotFoundError(
-                        "taille distante %d != %d" % (remote_length, size)
+                        "remote size %d != %d" % (remote_length, size)
                     )
                 remote_checksum = str(
                     remote_metadata.get("checksum_sha256", "")
                 ).lower()
                 if remote_checksum and remote_checksum != checksum.lower():
                     raise UploadNotFoundError(
-                        "checksum distant %s != %s"
+                        "remote checksum %s != %s"
                         % (remote_checksum, checksum.lower())
                     )
                 info(
-                    "  Reprise de l'upload %s à l'offset %d/%d"
+                    "  Resuming upload %s at offset %d/%d"
                     % (remote_id, offset, size)
                 )
             except UploadNotFoundError as exc:
                 if options.no_recreate:
                     raise OdyseeUploaderError(
-                        "upload à reprendre introuvable : %s" % exc
+                        "upload to resume not found: %s" % exc
                     ) from exc
                 warn(
-                    "upload %s introuvable (%s), création d'un nouvel upload"
+                    "upload %s not found (%s), creating a new upload"
                     % (remote_id, exc)
                 )
                 remote_id = ""
@@ -965,7 +964,7 @@ class OdyseeSyncService:
         if not remote_id:
             upload_url = client.create(size, metadata)
             remote_id = remote_id_from_url(upload_url)
-            info("  Upload créé : %s" % upload_url)
+            info("  Upload created: %s" % upload_url)
 
         if not options.no_state:
             store.write(
@@ -999,7 +998,7 @@ class OdyseeSyncService:
         receptacle_upload: dict[str, Any] | None = None
         if options.wait > 0:
             info(
-                "  Attente du statut terminal Receptacle (max %.0fs)..."
+                "  Waiting for the Receptacle terminal status (max %.0fs)..."
                 % options.wait
             )
             receptacle_upload = ReceptacleClient(
@@ -1017,12 +1016,12 @@ class OdyseeSyncService:
                 options.poll_interval,
             )
             if receptacle_upload is None:
-                warn("statut terminal non observé avant le timeout")
+                warn("terminal status not observed before the timeout")
 
         iapi_item: dict[str, Any] | None = None
         if options.wait_published > 0:
             info(
-                "  Attente du statut IAPI 'published' (max %.0fs)..."
+                "  Waiting for the IAPI 'published' status (max %.0fs)..."
                 % options.wait_published
             )
             iapi_item = IapiClient(
@@ -1038,7 +1037,7 @@ class OdyseeSyncService:
                 options.poll_interval,
             )
             if iapi_item is None:
-                warn("statut 'published' non observé avant le timeout")
+                warn("'published' status not observed before the timeout")
 
         if not options.no_state:
             state.update(
@@ -1076,9 +1075,8 @@ class OdyseeSyncService:
             "iapi_status": iapi_item.get("status") if iapi_item else None,
             "published": bool(iapi_item and iapi_item.get("status") == "published"),
             "note": (
-                "remote_id est l'ID d'upload TUS, pas un claim ID Odysee. "
-                "La publication du claim est faite côté serveur "
-                "OdySync/Receptacle."
+                "remote_id is the TUS upload ID, not an Odysee claim ID. "
+                "The claim is published on the OdySync/Receptacle server side."
             ),
         }
 
