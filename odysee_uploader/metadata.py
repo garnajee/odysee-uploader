@@ -160,6 +160,7 @@ class ClaimName:
     """Normalize and validate an Odysee claim name (1 to 40 characters)."""
 
     PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+    LEGACY_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
 
     @classmethod
     def normalize(cls, value: str) -> str:
@@ -181,6 +182,25 @@ class ClaimName:
                 "(a-z, 0-9, hyphens), without a leading hyphen" % name
             )
         return name
+
+    @classmethod
+    def legacy(cls, value: str) -> str:
+        """Preserve a historical file-name claim name verbatim.
+
+        Older OdyseeSync/Playwright uploads used the source file name as the
+        claim name, keeping its case, dots, and full length. Odysee accepted
+        these names. This compatibility path preserves them for existing
+        archives while falling back to :meth:`normalize` for values that
+        contain characters outside the observed legacy set.
+        """
+        name = (value or "").strip()
+        if cls.LEGACY_PATTERN.fullmatch(name):
+            return name
+        warn(
+            "legacy claim name %r contains unsupported characters; "
+            "falling back to a normalized name" % name
+        )
+        return cls.normalize(name)
 
 
 # ---------------------------------------------------------------------------

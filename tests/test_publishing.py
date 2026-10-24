@@ -259,6 +259,27 @@ class VideoPublisherTests(unittest.TestCase):
 
         self.assertEqual(result["claim_name"], "une-video-accentuee")
 
+    def test_legacy_claim_name_is_preserved(self) -> None:
+        stem = "zone.interdite.S2026E03.18.10.2026"
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / (stem + ".mp4")
+            video.write_bytes(b"x" * 32)
+            publisher = VideoPublisher(
+                DummyApi(),
+                http_client=object(),
+                thumbnail_uploader=DummyThumbnailUploader(),
+                user_agent="Test/1.0",
+            )
+            result = publisher.publish(
+                video,
+                self._channel(),
+                "jeton",
+                {"name": "nom-normalise"},
+                PublishOptions(dry_run=True, legacy_claim_name=True),
+            )
+
+        self.assertEqual(result["claim_name"], stem)
+
     def test_command_line_values_override_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "video.mp4"

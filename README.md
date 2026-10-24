@@ -402,6 +402,10 @@ python3 odysee_upload.py video.mp4 \
 The program rejects any file that is not `.mp4` and points to
 `odysee_prepare_upload.py`.
 
+Historical archives can pass `--legacy-claim-name`: the claim name then comes
+from the MP4 file name verbatim, preserving uppercase letters, dots, and names
+longer than 40 characters, as the previous Playwright-based workflow did.
+
 ### 5.1 Flow
 
 1. load `.env` and `config.toml`;
@@ -460,6 +464,7 @@ Two options:
 | `--metadata JSON` | preparation metadata |
 | `--config TOML`, `--env-file FILE` | explicit configuration |
 | `--title`, `--name`, `--description` | override the JSON |
+| `--legacy-claim-name` | preserve the file-name claim name (case, dots, full length) |
 | `--tag`, `--language`, `--bid`, `--license` | override the JSON |
 | `--channel`, `--channel-index`, `--channel-id` | channel selection |
 | `--thumbnail-file`, `--thumbnail-url` | thumbnail |
@@ -588,7 +593,7 @@ extraction.
 | `ffmpeg not found` | install ffmpeg and check `PATH` |
 | `no profile for …` | fix `identifier`, use `--profile` or `--require-profile` |
 | thumbnail not found | check `[files].thumbnail_path` and the profile file name |
-| `invalid claim name` | 1 to 40 characters `a-z`, `0-9`, `-` |
+| `invalid claim name` | by default 1 to 40 characters `a-z`, `0-9`, `-`; use `--legacy-claim-name` for historical file-name names |
 | `HTTP 401/403` | expired session: delete the cache or use `--no-token-cache` |
 | very long `pending` publication | `--publish-timeout`, `--publish-interval` |
 | interrupted upload | restart: publish mode has no resume support |

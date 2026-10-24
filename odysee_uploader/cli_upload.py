@@ -178,6 +178,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="publishing asynqueries API (default: %(default)s)",
     )
     parser.add_argument("--name", help="claim name (default: derived from the title)")
+    parser.add_argument(
+        "--legacy-claim-name",
+        action="store_true",
+        help=(
+            "preserve the historical claim name from the file name "
+            "(case, dots, and full length)"
+        ),
+    )
     parser.add_argument("--title", help="video title (default: file name)")
     parser.add_argument("--description", default=None, help="video description")
     parser.add_argument(
@@ -467,6 +475,7 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
         thumbnail_url=args.thumbnail_url,
         thumbnail_file=args.thumbnail_file,
         dry_run=args.dry_run,
+        legacy_claim_name=args.legacy_claim_name,
         timeout=args.timeout,
         upload_timeout=args.upload_timeout,
         publish_timeout=args.publish_timeout,

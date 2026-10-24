@@ -125,6 +125,25 @@ class ClaimNameTests(unittest.TestCase):
     def test_validate_accepts_slug(self) -> None:
         self.assertEqual(ClaimName.validate("cpva-12-03-2026"), "cpva-12-03-2026")
 
+    def test_legacy_preserves_case_dots_and_length(self) -> None:
+        value = (
+            "zone.interdite.toujours.plus.grand.toujours.plus."
+            "spectaculaire.S2026E03.18.10.2026"
+        )
+        self.assertEqual(ClaimName.legacy(value), value)
+
+    def test_legacy_accepts_short_cpva_name(self) -> None:
+        self.assertEqual(
+            ClaimName.legacy("cpva-24-10-2026-no-ads"),
+            "cpva-24-10-2026-no-ads",
+        )
+
+    def test_legacy_falls_back_for_unsupported_characters(self) -> None:
+        self.assertEqual(
+            ClaimName.legacy("Ça peut vous arriver / 24-10-2026"),
+            "ca-peut-vous-arriver-24-10-2026",
+        )
+
 
 class LicenseAndBidTests(unittest.TestCase):
     def test_license_mapping(self) -> None:

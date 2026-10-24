@@ -387,6 +387,7 @@ class PublishOptions:
     thumbnail_url: str = ""
     thumbnail_file: str | None = None
     dry_run: bool = False
+    legacy_claim_name: bool = False
     timeout: float = DEFAULT_HTTP_TIMEOUT
     upload_timeout: float = DEFAULT_UPLOAD_TIMEOUT
     publish_timeout: float = DEFAULT_PUBLISH_TIMEOUT
@@ -431,11 +432,16 @@ class VideoPublisher:
             raise OdyseeUploaderError("empty video file: %s" % path)
 
         title = (options.title or metadata.get("title") or "").strip() or path.stem
-        name = (
-            (options.name or metadata.get("name") or "").strip()
-            or ClaimName.normalize(title)
-        )
-        ClaimName.validate(name)
+        if options.legacy_claim_name:
+            # Historical OdyseeSync-compatible behavior: the source file name
+            # is the claim name, preserving case, dots, and length.
+            name = ClaimName.legacy(options.name or path.stem)
+        else:
+            name = (
+                (options.name or metadata.get("name") or "").strip()
+                or ClaimName.normalize(title)
+            )
+            ClaimName.validate(name)
 
         if options.description is not None:
             description = options.description
