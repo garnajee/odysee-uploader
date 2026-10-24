@@ -345,16 +345,22 @@ class PublishOutputExtractor:
         title = str(value.get("title") or params.get("title") or "")
         txid = str(output.get("txid") or "")
 
-        # The SDK does not always return permanent_url: rebuild it.
-        if not permanent_url and claim_id and name:
+        # The SDK does not always return permanent_url, and sometimes returns
+        # it without the signing channel. Prefer the canonical channel URL
+        # whenever the selected channel is known.
+        if claim_id and name:
             if channel is not None and channel.name and channel.claim_id:
-                permanent_url = "lbry://%s#%s/%s#%s" % (
+                channel_prefix = "lbry://%s#%s/" % (
                     channel.name,
                     channel.claim_id,
-                    name,
-                    claim_id,
                 )
-            if not permanent_url:
+                if not permanent_url.startswith(channel_prefix):
+                    permanent_url = "%s%s#%s" % (
+                        channel_prefix,
+                        name,
+                        claim_id,
+                    )
+            elif not permanent_url:
                 permanent_url = "lbry://%s#%s" % (name, claim_id)
 
         return {

@@ -106,6 +106,34 @@ class PublishOutputExtractorTests(unittest.TestCase):
         )
         self.assertEqual(extracted["title"], "Ma vidéo")
 
+    def test_prefers_channel_url_when_sdk_returns_channelless_url(self) -> None:
+        channel = Channel(
+            claim_id="chan789",
+            name="@ma-chaine",
+            title="Ma chaîne",
+            height=None,
+            timestamp=None,
+            raw={},
+        )
+        extracted = PublishOutputExtractor.extract(
+            {
+                "claim_id": "claim789",
+                "name": "ma-video",
+                "permanent_url": "lbry://ma-video#claim789",
+            },
+            {"name": "ma-video", "title": "Ma vidéo"},
+            channel,
+        )
+
+        self.assertEqual(
+            extracted["permanent_url"],
+            "lbry://@ma-chaine#chan789/ma-video#claim789",
+        )
+        self.assertEqual(
+            extracted["web_url"],
+            "https://odysee.com/@ma-chaine:chan789/ma-video:claim789",
+        )
+
     def test_reconstructs_url_without_channel(self) -> None:
         extracted = PublishOutputExtractor.extract(
             {"claim_id": "claim000"}, {"name": "video"}
