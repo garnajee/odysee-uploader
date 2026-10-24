@@ -1,0 +1,38 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+config.toml
+config.toml.local
+
+# Médias et artefacts générés
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.m4v
+*.ts
+*.flv
+*.part.mp4
+*.upload.json
+*.zip
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Éditeurs et OS
+.DS_Store
+.idea/
+.vscode/

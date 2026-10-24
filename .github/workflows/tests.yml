@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Vérifier la syntaxe
+        run: >-
+          python -m compileall -q
+          odysee_uploader
+          odysee_prepare_upload.py
+          odysee_tus_upload.py
+          tests
+
+      - name: Exécuter les tests hors ligne
+        run: python -m unittest discover -s tests -v
