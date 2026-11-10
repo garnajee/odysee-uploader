@@ -13,12 +13,13 @@ produced by :mod:`odysee_uploader.preparation`.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .api import json_payload, jsonrpc_error_message
 from .channels import Channel
@@ -36,6 +37,8 @@ from .errors import (
     AuthenticationError,
     HttpError,
     OdyseeUploaderError,
+    PublishFailedError,
+    PublishTimeoutError,
 )
 from .http import HttpClient
 from .metadata import (
@@ -46,6 +49,7 @@ from .metadata import (
     metadata_languages,
 )
 from .progress import ProgressPrinter
+from .publish_state import PublishStateStore
 from .thumbnail_upload import ThumbnailUploader
 from .tus import TusClient, TusUploader
 from .util import format_bytes, guess_mime_type
@@ -280,25 +284,45 @@ class PublishApi:
         timeout: float = DEFAULT_PUBLISH_TIMEOUT,
         interval: float = DEFAULT_PUBLISH_INTERVAL,
         http_timeout: float = DEFAULT_HTTP_TIMEOUT,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> Any:
-        """Wait for the terminal ``stream_create`` result."""
-        deadline = time.time() + timeout
+        """Wait for a terminal result while absorbing transient network faults."""
+        deadline = clock() + timeout
         last_status = ""
+        transient_attempt = 0
         while True:
-            status, data = self.get_query(auth_token, query_id, timeout=http_timeout)
+            try:
+                status, data = self.get_query(
+                    auth_token, query_id, timeout=http_timeout
+                )
+            except (OSError, http.client.HTTPException) as exc:
+                status, data = "retry", str(exc)
             if status == "success":
                 return data
             if status in ("failed", "error"):
-                raise OdyseeUploaderError("publish failed: %s" % data)
+                raise PublishFailedError("publish failed: %s" % data)
             if status != last_status:
                 info("  Publish: %s" % status)
                 last_status = status
-            if time.time() >= deadline:
-                raise OdyseeUploaderError(
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise PublishTimeoutError(
                     "publish timeout (%.0fs), query_id=%s"
                     % (timeout, query_id)
                 )
-            time.sleep(max(0.5, interval))
+            if status == "retry":
+                transient_attempt += 1
+                delay = min(30.0, max(2.0, 2.0 ** min(transient_attempt - 1, 4)))
+                warn(
+                    "  Publish polling interrupted: %s; retrying in %.0fs"
+                    % (data, min(delay, remaining))
+                )
+            else:
+                transient_attempt = 0
+                delay = max(0.5, interval)
+            sleep(min(delay, remaining))
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +423,9 @@ class PublishOptions:
     publish_timeout: float = DEFAULT_PUBLISH_TIMEOUT
     publish_interval: float = DEFAULT_PUBLISH_INTERVAL
     publish_chunk_size_mb: int = DEFAULT_PUBLISH_CHUNK_SIZE // (1024 * 1024)
+    state_file: Path | None = None
+    resume_query_id: str = ""
+    force_new_upload: bool = False
 
 
 class VideoPublisher:
@@ -512,6 +539,73 @@ class VideoPublisher:
             base_result["dry_run"] = True
             return base_result
 
+        state_store = PublishStateStore(
+            options.state_file,
+            path,
+            name,
+            channel_id,
+        )
+        state = state_store.load(ignore_existing=options.force_new_upload)
+        explicit_query_id = options.resume_query_id.strip()
+        if (
+            state.get("phase") == "failed"
+            and not explicit_query_id
+            and not options.force_new_upload
+        ):
+            raise OdyseeUploaderError(
+                "the previous remote publication failed definitively; inspect "
+                "the claim, then use --force-new-upload to create another one"
+            )
+        if state.get("phase") == "published" and not options.force_new_upload:
+            cached_result = state.get("result")
+            if isinstance(cached_result, dict):
+                info("  Publication already confirmed; using persisted result")
+                return dict(cached_result)
+
+        resume_query_id = explicit_query_id
+        if not resume_query_id and state.get("phase") == "query_created":
+            resume_query_id = str(state.get("query_id") or "")
+
+        params: dict[str, Any] = {
+            "name": name,
+            "title": title,
+            "description": description,
+            "locations": [],
+            "bid": bid,
+            "languages": languages,
+            "tags": tags,
+            "release_time": release_time,
+            "blocking": True,
+            "preview": False,
+            "license": license_value,
+            "channel_id": channel_id,
+            "allow_duplicate_name": True,
+        }
+        if thumbnail_url:
+            params["thumbnail_url"] = thumbnail_url
+
+        if resume_query_id:
+            saved_params = state.get("params")
+            if isinstance(saved_params, dict):
+                params = dict(saved_params)
+            info("  Resuming publication query_id=%s" % resume_query_id)
+            state_store.save(
+                "query_created",
+                query_id=resume_query_id,
+                upload_url=str(state.get("upload_url") or ""),
+                params=params,
+            )
+            return self._finish_query(
+                auth_token,
+                resume_query_id,
+                params,
+                channel,
+                base_result,
+                state_store,
+                options,
+                upload_url=str(state.get("upload_url") or ""),
+            )
+
         if thumbnail_path and not thumbnail_url:
             thumbnail_url = self.thumbnail_uploader.upload(Path(thumbnail_path))
             base_result["thumbnail_url"] = thumbnail_url
@@ -542,6 +636,7 @@ class VideoPublisher:
         }
         upload_url = client.create(size, tus_metadata)
         info("  Upload created: %s" % upload_url)
+        state_store.save("uploading", upload_url=upload_url)
 
         printer = ProgressPrinter(size, "upload")
         try:
@@ -562,34 +657,59 @@ class VideoPublisher:
         finally:
             printer.close()
 
-        params: dict[str, Any] = {
-            "name": name,
-            "title": title,
-            "description": description,
-            "locations": [],
-            "bid": bid,
-            "languages": languages,
-            "tags": tags,
-            "release_time": release_time,
-            "blocking": True,
-            "preview": False,
-            "license": license_value,
-            "channel_id": channel_id,
-            "allow_duplicate_name": True,
-            "file_path": upload_url.rstrip("/"),
-        }
+        params["file_path"] = upload_url.rstrip("/")
         if thumbnail_url:
             params["thumbnail_url"] = thumbnail_url
 
         query_id = self.api.create_query(auth_token, params)
         info("  Publish started: query_id=%s" % query_id)
-        result = self.api.poll(
+        state_store.save(
+            "query_created",
+            query_id=query_id,
+            upload_url=upload_url,
+            params=params,
+        )
+        return self._finish_query(
             auth_token,
             query_id,
-            timeout=options.publish_timeout,
-            interval=options.publish_interval,
-            http_timeout=options.timeout,
+            params,
+            channel,
+            base_result,
+            state_store,
+            options,
+            upload_url=upload_url,
         )
+
+    def _finish_query(
+        self,
+        auth_token: str,
+        query_id: str,
+        params: dict[str, Any],
+        channel: Channel,
+        base_result: dict[str, Any],
+        state_store: PublishStateStore,
+        options: PublishOptions,
+        *,
+        upload_url: str,
+    ) -> dict[str, Any]:
+        """Poll one existing query, persist its terminal result, and return it."""
+        try:
+            result = self.api.poll(
+                auth_token,
+                query_id,
+                timeout=options.publish_timeout,
+                interval=options.publish_interval,
+                http_timeout=options.timeout,
+            )
+        except PublishFailedError as exc:
+            state_store.save(
+                "failed",
+                query_id=query_id,
+                upload_url=upload_url,
+                params=params,
+                error=str(exc),
+            )
+            raise
 
         output = PublishOutputExtractor.extract(result, params, channel)
         final_result = dict(base_result)
@@ -599,15 +719,26 @@ class VideoPublisher:
                 "channel": {
                     "name": channel.name,
                     "title": channel.title,
-                    "claim_id": channel_id,
+                    "claim_id": channel.claim_id,
                 },
-                "claim_name": name,
-                "title": title,
+                "claim_name": str(
+                    base_result.get("claim_name") or params.get("name") or ""
+                ),
+                "title": str(
+                    base_result.get("title") or params.get("title") or ""
+                ),
                 "query_id": query_id,
                 "upload_url": upload_url,
                 "file_path": upload_url.rstrip("/"),
                 "raw_result": result,
             }
+        )
+        state_store.save(
+            "published",
+            query_id=query_id,
+            upload_url=upload_url,
+            params=params,
+            result=final_result,
         )
         return final_result
 

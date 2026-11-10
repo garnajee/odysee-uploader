@@ -53,6 +53,7 @@ odysee-uploader/
 │   ├── channels.py               # channel_list and channel selection
 │   ├── thumbnail_upload.py       # upload to thumbs.odycdn.com
 │   ├── publishing.py             # asynqueries + stream_create + polling
+│   ├── publish_state.py           # restart-safe query/result evidence
 │   ├── odysync.py                # historical OdyseeSync transport
 │   ├── progress.py               # progress display
 │   ├── errors.py                 # error hierarchy
@@ -473,6 +474,9 @@ Two options:
 | `--json` | JSON result on stdout |
 | `--token-file`, `--no-token-cache` | session cache |
 | `--skip-email-check` | diagnostics only |
+| `--state-file FILE` | persist TUS URL, `query_id`, and final result without credentials |
+| `--resume-query-id ID` | poll an existing publication without uploading again |
+| `--force-new-upload` | explicitly ignore previous state and create another upload |
 
 ### 5.6 Output
 
@@ -511,8 +515,24 @@ python3 odysee_upload.py \
 # 3. Publish
 python3 odysee_upload.py \
     "/data/cpva-12-03-2026.mp4" \
-    --metadata "/data/cpva-12-03-2026.upload.json"
+    --metadata "/data/cpva-12-03-2026.upload.json" \
+    --state-file "/data/cpva-12-03-2026.publish-state.json"
 ```
+
+If the process stops after `Publish started: query_id=...`, run the same
+command again. The saved query is polled and the MP4 is not uploaded again.
+For an older execution without a state file, resume explicitly:
+
+```bash
+python3 odysee_upload.py \
+    "/data/cpva-12-03-2026.mp4" \
+    --metadata "/data/cpva-12-03-2026.upload.json" \
+    --state-file "/data/cpva-12-03-2026.publish-state.json" \
+    --resume-query-id QUERY_ID
+```
+
+Only use `--force-new-upload` after checking that the previous query or claim
+failed definitively; otherwise Odysee may receive a duplicate claim.
 
 With the package installed:
 
@@ -595,8 +615,10 @@ extraction.
 | thumbnail not found | check `[files].thumbnail_path` and the profile file name |
 | `invalid claim name` | by default 1 to 40 characters `a-z`, `0-9`, `-`; use `--legacy-claim-name` for historical file-name names |
 | `HTTP 401/403` | expired session: delete the cache or use `--no-token-cache` |
-| very long `pending` publication | `--publish-timeout`, `--publish-interval` |
-| interrupted upload | restart: publish mode has no resume support |
+| very long `pending` publication | keep the same `--state-file`; polling tolerates network timeouts and can be restarted |
+| `TUS PATCH interrupted` | the client queries the server offset and resumes the missing bytes automatically |
+| initial `TUS upload not found` | newly-created uploads are retried for 30 seconds before failing |
+| stopped after `Publish started` | rerun with the same state file, or use `--resume-query-id ID` |
 
 ---
 
@@ -609,7 +631,10 @@ extraction.
 - Authentication, the TUS upload, and thumbnail upload were validated with a
   real account; after publishing, check the returned `claim_id` and web URL,
   then confirm that the claim actually appears in the Odysee index.
-- No upload resume in publish mode; an interrupted upload must be restarted.
+- TUS PATCH interruptions resume within the running process. After a full
+  process restart, a publication with a persisted `query_id` resumes polling;
+  an upload that never reached `stream_create` must be created again because
+  bearer upload tokens are deliberately not written to disk.
 - Preparation publishes nothing and does not verify content rights.
 - `price = true` is not supported: the claim is published without a paywall.
 - Some titles or descriptions depend on the file name and profile: use

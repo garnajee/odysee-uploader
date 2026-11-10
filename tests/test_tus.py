@@ -8,7 +8,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from odysee_uploader.errors import OdyseeUploaderError
+from odysee_uploader.errors import (
+    OdyseeUploaderError,
+    RetryableHttpError,
+    UploadNotFoundError,
+)
 from odysee_uploader.tus import (
     FileSlice,
     TusClient,
@@ -185,6 +189,20 @@ class TusClientTests(unittest.TestCase):
         self.assertEqual(length, 100)
         self.assertEqual(metadata, {"filename": "video.mp4"})
 
+    def test_head_accepts_tus_204_response(self) -> None:
+        http = FakeHttpClient(
+            [FakeResponse(204, {"upload-offset": "0", "upload-length": "10"})]
+        )
+        client = TusClient(
+            "https://uploads.example.com/uploads/", http_client=http
+        )
+
+        offset, length, _, _ = client.head(
+            "https://uploads.example.com/uploads/abc"
+        )
+
+        self.assertEqual((offset, length), (0, 10))
+
 
 class FakeUploadClient:
     def __init__(self, data: bytes) -> None:
@@ -249,6 +267,69 @@ class TusUploaderTests(unittest.TestCase):
                 )
 
         self.assertEqual(client.uploaded, b"")
+
+    def test_initial_head_retries_eventual_404(self) -> None:
+        data = b"0123456789"
+        client = FakeUploadClient(data)
+        original_head = client.head
+        failures = [UploadNotFoundError("not ready"), UploadNotFoundError("not ready")]
+
+        def eventual_head(upload_url: str):
+            if failures:
+                raise failures.pop(0)
+            return original_head(upload_url)
+
+        client.head = eventual_head  # type: ignore[method-assign]
+        sleeps: list[float] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "video.mp4"
+            path.write_bytes(data)
+            TusUploader(
+                client,
+                max_attempts=1,
+                availability_delays=(1.0, 2.0),
+                sleep=sleeps.append,
+            ).upload(
+                "https://uploads.example.com/uploads/abc",
+                path,
+                len(data),
+                checksum="digest",
+                chunk_size=10,
+            )
+
+        self.assertEqual(sleeps, [1.0, 2.0])
+        self.assertEqual(client.uploaded, data)
+
+    def test_patch_timeout_resumes_from_server_offset(self) -> None:
+        data = b"0123456789"
+
+        class InterruptedClient(FakeUploadClient):
+            interrupted = False
+
+            def patch(self, upload_url, offset, chunk_len, fileobj, progress=None):
+                self.patch_offsets.append(offset)
+                fileobj.seek(offset)
+                if not self.interrupted:
+                    self.interrupted = True
+                    self.uploaded += fileobj.read(4)
+                    raise RetryableHttpError("socket timed out")
+                self.uploaded += fileobj.read(chunk_len)
+                return len(self.uploaded)
+
+        client = InterruptedClient(data)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "video.mp4"
+            path.write_bytes(data)
+            TusUploader(client, max_attempts=2, sleep=lambda _: None).upload(
+                "https://uploads.example.com/uploads/abc",
+                path,
+                len(data),
+                checksum="digest",
+                chunk_size=10,
+            )
+
+        self.assertEqual(client.patch_offsets, [0, 4])
+        self.assertEqual(client.uploaded, data)
 
 
 if __name__ == "__main__":

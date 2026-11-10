@@ -10,12 +10,14 @@ from pathlib import Path
 from odysee_uploader.channels import Channel
 from odysee_uploader.errors import OdyseeUploaderError
 from odysee_uploader.publishing import (
+    PublishApi,
     PublishMetadataLoader,
     PublishOptions,
     PublishOutputExtractor,
     VideoPublisher,
     lbry_url_to_web_url,
 )
+from odysee_uploader.publish_state import PublishStateStore
 
 
 class LbryUrlTests(unittest.TestCase):
@@ -184,6 +186,41 @@ class PublishMetadataLoaderTests(unittest.TestCase):
             metadata_path.write_text("[]", encoding="utf-8")
             with self.assertRaises(OdyseeUploaderError):
                 PublishMetadataLoader.load(str(metadata_path))
+
+
+class PublishApiPollTests(unittest.TestCase):
+    def test_transient_network_and_http_errors_eventually_succeed(self) -> None:
+        api = PublishApi(http_client=object())
+        outcomes: list[object] = [
+            TimeoutError("timed out"),
+            ("retry", "HTTP 503"),
+            ("pending", None),
+            ("success", {"claim_id": "claim123"}),
+        ]
+
+        def get_query(*args, **kwargs):
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        api.get_query = get_query  # type: ignore[method-assign]
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        result = api.poll(
+            "token",
+            "query-1",
+            timeout=100,
+            interval=1,
+            sleep=sleep,
+            clock=lambda: now[0],
+        )
+
+        self.assertEqual(result, {"claim_id": "claim123"})
+        self.assertEqual(outcomes, [])
 
     def test_invalid_json_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -366,6 +403,95 @@ class VideoPublisherTests(unittest.TestCase):
                     {},
                     PublishOptions(dry_run=True),
                 )
+
+    def test_query_state_resumes_without_uploading_again(self) -> None:
+        class ResumeApi(DummyApi):
+            def __init__(self) -> None:
+                super().__init__()
+                self.polled: list[str] = []
+
+            def poll(self, auth_token: str, query_id: str, **kwargs):
+                self.polled.append(query_id)
+                return {
+                    "claim_id": "claim123",
+                    "name": "video",
+                    "permanent_url": "lbry://video#claim123",
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            video.write_bytes(b"x" * 32)
+            state_path = root / "publish.json"
+            store = PublishStateStore(
+                state_path, video, "video", self._channel().claim_id
+            )
+            store.load()
+            store.save(
+                "query_created",
+                query_id="query-1",
+                upload_url="https://uploads.example/abc",
+                params={"name": "video", "title": "Video"},
+            )
+            api = ResumeApi()
+            publisher = VideoPublisher(
+                api,
+                http_client=object(),
+                thumbnail_uploader=DummyThumbnailUploader(),
+                user_agent="Test/1.0",
+            )
+
+            result = publisher.publish(
+                video,
+                self._channel(),
+                "token",
+                {"title": "Video", "name": "video"},
+                PublishOptions(state_file=state_path),
+            )
+
+            persisted = PublishStateStore(
+                state_path, video, "video", self._channel().claim_id
+            ).load()
+
+        self.assertEqual(api.polled, ["query-1"])
+        self.assertEqual(api.calls, 0)
+        self.assertEqual(result["claim_id"], "claim123")
+        self.assertEqual(persisted["phase"], "published")
+
+    def test_published_state_returns_cached_success(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "video.mp4"
+            video.write_bytes(b"x" * 32)
+            state_path = root / "publish.json"
+            cached = {
+                "video": str(video),
+                "claim_name": "video",
+                "claim_id": "claim123",
+            }
+            store = PublishStateStore(
+                state_path, video, "video", self._channel().claim_id
+            )
+            store.load()
+            store.save("published", result=cached)
+            api = DummyApi()
+            publisher = VideoPublisher(
+                api,
+                http_client=object(),
+                thumbnail_uploader=DummyThumbnailUploader(),
+                user_agent="Test/1.0",
+            )
+
+            result = publisher.publish(
+                video,
+                self._channel(),
+                "token",
+                {"title": "Video", "name": "video"},
+                PublishOptions(state_file=state_path),
+            )
+
+        self.assertEqual(result["claim_id"], "claim123")
+        self.assertEqual(api.calls, 0)
 
 
 if __name__ == "__main__":

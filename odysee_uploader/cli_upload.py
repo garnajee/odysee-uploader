@@ -288,7 +288,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--remote-id", help="existing TUS remote_id to resume (--odysync)"
     )
     parser.add_argument(
-        "--state-file", help="state file (default: <zip>.upload.json)"
+        "--state-file",
+        help=(
+            "restart state; publish mode persists upload/query/result evidence, "
+            "odysync defaults to <zip>.upload.json"
+        ),
+    )
+    parser.add_argument(
+        "--resume-query-id",
+        default="",
+        help=(
+            "publish mode: poll an existing stream_create query without "
+            "uploading the video again"
+        ),
+    )
+    parser.add_argument(
+        "--force-new-upload",
+        action="store_true",
+        help=(
+            "publish mode: ignore persisted publication state and explicitly "
+            "create a new remote upload"
+        ),
     )
     parser.add_argument(
         "--no-state", action="store_true", help="do not write a state file"
@@ -328,6 +348,10 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
     if args.zip:
         raise OdyseeUploaderError(
             "--zip requires --odysync (publish mode sends a raw video)"
+        )
+    if args.resume_query_id and args.force_new_upload:
+        raise OdyseeUploaderError(
+            "--resume-query-id and --force-new-upload are mutually exclusive"
         )
 
     metadata = (
@@ -481,6 +505,13 @@ def run_publish_mode(args: argparse.Namespace, runtime: RuntimeConfig) -> int:
         publish_timeout=args.publish_timeout,
         publish_interval=args.publish_interval,
         publish_chunk_size_mb=args.publish_chunk_size,
+        state_file=(
+            Path(args.state_file).expanduser().resolve()
+            if args.state_file
+            else None
+        ),
+        resume_query_id=args.resume_query_id,
+        force_new_upload=args.force_new_upload,
     )
     result = publisher.publish(
         path,

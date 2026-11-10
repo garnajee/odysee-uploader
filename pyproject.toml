@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odysee-uploader"
-version = "2.1.0"
+version = "2.1.1"
 description = "Prepare and publish videos to Odysee (TUS + stream_create)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,6 +24,9 @@ classifiers = [
     "Topic :: Multimedia :: Video",
 ]
 dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
 
 [project.scripts]
 odysee-prepare = "odysee_uploader.cli_prepare:main"

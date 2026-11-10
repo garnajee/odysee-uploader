@@ -9,6 +9,7 @@ import mimetypes
 import os
 import platform
 import time
+from uuid import uuid4
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -52,25 +53,33 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 def write_json_atomic(path: Path, data: dict[str, Any], mode: int | None = None) -> None:
-    """Write JSON atomically (temporary file, then ``os.replace``)."""
+    """Write and sync JSON atomically before replacing the destination."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary = path.with_name(".%s.%s.tmp" % (path.name, uuid4().hex))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if mode is not None:
-        fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        fd = os.open(str(temporary), flags, mode)
+    else:
+        fd = os.open(str(temporary), flags, 0o600)
+    try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2, ensure_ascii=False)
             handle.write("\n")
-    else:
-        temporary.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-    os.replace(str(temporary), str(path))
-    if mode is not None:
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(temporary), str(path))
+        if mode is not None:
+            try:
+                os.chmod(str(path), mode)
+            except OSError:
+                pass
+        directory_fd = os.open(str(path.parent), os.O_RDONLY)
         try:
-            os.chmod(str(path), mode)
-        except OSError:
-            pass
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def write_text_atomic(path: Path, text: str) -> None:

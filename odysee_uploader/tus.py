@@ -268,7 +268,7 @@ class TusClient:
             raise UploadNotFoundError(
                 "TUS upload not found (HTTP %d)" % response.status
             )
-        if response.status != 200:
+        if response.status not in (200, 204):
             raise HttpError(
                 "TUS HEAD failed (HTTP %d): %s"
                 % (response.status, response.body.decode("utf-8", "replace")),
@@ -375,9 +375,13 @@ class TusUploader:
         self,
         client: TusClient,
         max_attempts: int = MAX_UPLOAD_ATTEMPTS,
+        availability_delays: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 15.0),
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.client = client
         self.max_attempts = max_attempts
+        self.availability_delays = availability_delays
+        self.sleep = sleep
 
     def upload(
         self,
@@ -389,7 +393,7 @@ class TusUploader:
         progress: Callable[[int], None] | None = None,
     ) -> None:
         """Send ``path`` up to the ``size`` announced to the server."""
-        offset, remote_length, remote_metadata, _ = self.client.head(upload_url)
+        offset, remote_length, remote_metadata, _ = self._initial_head(upload_url)
         if remote_length is not None and remote_length != size:
             raise OdyseeUploaderError(
                 "remote size %d != local size %d" % (remote_length, size)
@@ -439,9 +443,13 @@ class TusUploader:
                             "\n  ! %s; retrying in %.0fs (%d/%d)"
                             % (exc, delay, attempt, self.max_attempts)
                         )
-                        time.sleep(delay)
+                        self.sleep(delay)
                         # The server may have accepted all or part of the chunk.
                         offset, _, _, _ = self.client.head(upload_url)
+                        info(
+                            "  Resuming TUS upload at server offset %d/%d"
+                            % (offset, size)
+                        )
                         if offset >= size:
                             break
 
@@ -461,6 +469,25 @@ class TusUploader:
                 "final verification: remote checksum %s != %s"
                 % (final_checksum, checksum.lower())
             )
+
+    def _initial_head(
+        self, upload_url: str
+    ) -> tuple[int, int | None, dict[str, str], dict[str, str]]:
+        """Wait briefly for a newly-created upload to become queryable."""
+        for attempt in range(len(self.availability_delays) + 1):
+            try:
+                return self.client.head(upload_url)
+            except UploadNotFoundError:
+                if attempt >= len(self.availability_delays):
+                    raise
+                delay = self.availability_delays[attempt]
+                info(
+                    "  TUS upload is not queryable yet; retrying HEAD in %.0fs "
+                    "(%d/%d)"
+                    % (delay, attempt + 1, len(self.availability_delays))
+                )
+                self.sleep(delay)
+        raise AssertionError("unreachable")
 
 
 # ---------------------------------------------------------------------------

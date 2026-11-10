@@ -76,7 +76,7 @@ MAX_REDIRECTS = 5
 MANIFEST_NAME = "manifest.yml"
 MANIFEST_VERSION = "1.0"
 
-SCRIPT_USER_AGENT = "odysee-uploader/2.0"
+SCRIPT_USER_AGENT = "odysee-uploader/2.1.1"
 
 # The cache directory name is kept unchanged so that sessions created by the
 # previous version of the script can be reused.

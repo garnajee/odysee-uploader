@@ -40,6 +40,14 @@ class UploadNotFoundError(OdyseeUploaderError):
     """The TUS upload no longer exists on the server (403/404/410)."""
 
 
+class PublishFailedError(OdyseeUploaderError):
+    """The remote ``stream_create`` query reached a terminal failure."""
+
+
+class PublishTimeoutError(OdyseeUploaderError):
+    """The remote publication is still unresolved after the polling deadline."""
+
+
 class HttpError(OdyseeUploaderError):
     """Unexpected HTTP response."""
 
@@ -76,6 +84,8 @@ __all__ = [
     "OdyseeUploaderError",
     "PackageError",
     "PreparationError",
+    "PublishFailedError",
+    "PublishTimeoutError",
     "RetryableHttpError",
     "UploadNotFoundError",
 ]
