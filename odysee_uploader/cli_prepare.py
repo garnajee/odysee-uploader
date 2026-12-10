@@ -18,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Prepare a video for Odysee: config.toml profile, title, "
-            "description, tags, thumbnail, H.264/AAC MP4 conversion, and "
+            "description, tags, thumbnail, H.264 or H.265/HEVC + AAC MP4 preparation, and "
             "JSON metadata."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

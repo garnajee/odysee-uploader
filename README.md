@@ -4,7 +4,7 @@ Prepare and publish videos to Odysee with two separate programs.
 
 | Program | Responsibility |
 |---|---|
-| `odysee_prepare_upload.py` | Reads `config.toml`, identifies the profile, builds the metadata, converts the video to a browser-playable MP4, and writes `*.upload.json`. **Does not connect to Odysee.** |
+| `odysee_prepare_upload.py` | Reads `config.toml`, identifies the profile, builds the metadata, prepares an MP4 with supported codecs, and writes `*.upload.json`. **Does not connect to Odysee.** |
 | `odysee_upload.py` | Signs in to the account, selects the channel, uploads the MP4 over TUS, publishes the claim through `stream_create`, and returns its `claim_id`. **Does not process any media.** |
 
 The historical OdyseeSync mode (ZIP package + Receptacle) remains available
@@ -208,23 +208,23 @@ Useful links:
 - downloads: {download_url}
 """
 
-[profiles.cpva]
-identifier = "cpva-"
-pretty_name = "Ça peut vous arriver"
-thumbnail_path = "cpva.jpg"
-tags = ["ca peut vous arriver", "julien courbet", "m6"]
+[profiles.tutorials]
+identifier = "tutorials-"
+pretty_name = "Tutorials"
+thumbnail_path = "tutorials.jpg"
+tags = ["tutorial", "learning", "guide"]
 description = """
-Émission « Ça Peut Vous Arriver » présentée par Julien Courbet sur RTL/M6.
+Practical tutorials and step-by-step guides.
 """
 
-[profiles.lemaillonfaible]
-identifier = "le.maillon.faible."
-pretty_name = "Le maillon faible |"
-thumbnail_path = "le.maillon.faible.jpg"
-tags = ["le maillon faible", "m6", "documentaire"]
+[profiles.series]
+identifier = "my.series."
+pretty_name = "My series |"
+thumbnail_path = "my.series.jpg"
+tags = ["series", "episode", "learning"]
 channel = "My secondary channel"
 description = """
-Émission « Le maillon faible ».
+Episodes from an educational video series.
 """
 ```
 
@@ -247,7 +247,7 @@ A complete example is provided in `config.example.toml`.
 ## 4. Step 1 — prepare the video
 
 ```bash
-python3 odysee_prepare_upload.py "/path/to/cpva-12-03-2026.mkv"
+python3 odysee_prepare_upload.py "/path/to/tutorials-12-03-2026.mkv"
 ```
 
 The program:
@@ -257,8 +257,9 @@ The program:
 3. computes the title, claim name, description, tags, channel, language,
    license, and deposit;
 4. resolves the local thumbnail;
-5. converts the video to **MP4 H.264 + AAC, `yuv420p`, `+faststart`**;
-6. writes `cpva-12-03-2026.upload.json` next to the MP4.
+5. prepares an **MP4 H.264 or H.265/HEVC + AAC**, preserving compatible
+   streams with `-c copy` and `+faststart` when remuxing;
+6. writes `tutorials-12-03-2026.upload.json` next to the MP4.
 
 ### 4.1 Profile selection
 
@@ -273,9 +274,9 @@ The logic from the old `odysee-uploader` is preserved:
 
 | File name | Produced title |
 |---|---|
-| `cpva-12-03-2026.mkv` | `Ça peut vous arriver \| 12/03/2026 \| My main channel` |
-| `le.maillon.faible.Un.titre.S02E03.06.05.2026.mkv` | `Le maillon faible \| Un Titre S02E03 \| 06/05/2026 \| My secondary channel` |
-| `le.maillon.faible.S02E03.06.05.2026.mkv` | `Le maillon faible \| S02E03 \| 06/05/2026 \| My secondary channel` |
+| `tutorials-12-03-2026.mkv` | `Tutorials 12 03 2026 \| My main channel` |
+| `my.series.An.example.S02E03.06.05.2026.mkv` | `My series \| An Example S02E03 \| 06/05/2026 \| My secondary channel` |
+| `my.series.S02E03.06.05.2026.mkv` | `My series \| S02E03 \| 06/05/2026 \| My secondary channel` |
 | any other name | cleaned-up name + channel suffix |
 
 The suffix is `title_channel`, otherwise the profile `channel`, otherwise
@@ -292,10 +293,10 @@ The profile description replaces `{content}` in
 
 The program probes the streams with `ffprobe`:
 
-- **already compatible** (MP4 + H.264 + AAC + `yuv420p`) with the same source
+- **already compatible** (MP4 + H.264 or H.265/HEVC + AAC, 4:2:0 video) with the same source
   and output: no processing; with `--output`, a simple remux to the requested
   file;
-- **compatible streams in another container** (for example MKV H.264/AAC):
+- **compatible streams in another container** (for example MKV H.264/AAC or HEVC/AAC):
   **remux** without re-encoding, using `-c copy`:
 
   ```text
@@ -304,9 +305,13 @@ The program probes the streams with `ffprobe`:
       -sn -dn -movflags +faststart output.mp4
   ```
 
-- **incompatible codecs or pix_fmt** (MPEG-4, HEVC, MP3, 10-bit…):
+- **incompatible codecs or pix_fmt** (MPEG-4, MP3, H.264 10-bit, 4:2:2/4:4:4…):
   **transcoding** with `libx264` (`crf 20`, `preset medium`, `yuv420p`) + AAC
   160 kb/s stereo, with even dimensions.
+
+H.264 accepts `yuv420p` and `yuvj420p`; HEVC also accepts `yuv420p10le`
+(10-bit), without transcoding. HEVC playback depends on the viewer's browser
+and device. Videos without audio are also accepted.
 
 An existing compatible MP4 is reused unless `--force` is set. The file is
 written to a `.part.mp4` and then renamed, so a truncated MP4 is never left
@@ -342,7 +347,7 @@ Examples:
 python3 odysee_prepare_upload.py video.mkv --dry-run
 
 # Force the profile and run the conversion again
-python3 odysee_prepare_upload.py video.mkv --profile cpva --force
+python3 odysee_prepare_upload.py video.mkv --profile tutorials --force
 
 # JSON output for another tool
 python3 odysee_prepare_upload.py video.mkv --json > metadata.json
@@ -357,17 +362,17 @@ The `*.upload.json` file notably contains:
   "schema": 1,
   "source": "/path/video.mkv",
   "video": "/path/video.mp4",
-  "profile": "cpva",
-  "title": "Ça peut vous arriver | 12/03/2026 | My main channel",
-  "name": "cpva-12-03-2026",
+  "profile": "tutorials",
+  "title": "Tutorials 12 03 2026 | My main channel",
+  "name": "tutorials-12-03-2026",
   "description": "…",
-  "tags": ["cpva", "julien courbet", "m6"],
+  "tags": ["tutorial", "learning", "guide"],
   "channel": "My main channel",
   "language": "fr",
   "languages": ["fr"],
   "license": "Creative Commons Attribution 4.0 International",
   "bid": "0.01000000",
-  "thumbnail_path": "/path/data/cpva.jpg",
+  "thumbnail_path": "/path/data/tutorials.jpg",
   "thumbnail_url": "",
   "video_action": "remux",
   "video_codec": "h264",
@@ -443,7 +448,7 @@ Odysee does not provide a "main channel" field. The program considers the
 ```bash
 python3 odysee_upload.py --list-channels
 python3 odysee_upload.py video.mp4 --metadata video.upload.json \
-    --channel "@le-gang-des-replays"
+    --channel "@my-main-channel"
 ```
 
 Other selectors: `--channel-index 2`, `--channel-id CLAIM_ID`,
@@ -504,19 +509,19 @@ the password.
 
 ```bash
 # 1. Prepare: detected profile, title/description/tags/thumbnail, MP4
-python3 odysee_prepare_upload.py "/data/cpva-12-03-2026.mkv"
+python3 odysee_prepare_upload.py "/data/tutorials-12-03-2026.mkv"
 
 # 2. Check the result without publishing
 python3 odysee_upload.py \
-    "/data/cpva-12-03-2026.mp4" \
-    --metadata "/data/cpva-12-03-2026.upload.json" \
+    "/data/tutorials-12-03-2026.mp4" \
+    --metadata "/data/tutorials-12-03-2026.upload.json" \
     --dry-run
 
 # 3. Publish
 python3 odysee_upload.py \
-    "/data/cpva-12-03-2026.mp4" \
-    --metadata "/data/cpva-12-03-2026.upload.json" \
-    --state-file "/data/cpva-12-03-2026.publish-state.json"
+    "/data/tutorials-12-03-2026.mp4" \
+    --metadata "/data/tutorials-12-03-2026.upload.json" \
+    --state-file "/data/tutorials-12-03-2026.publish-state.json"
 ```
 
 If the process stops after `Publish started: query_id=...`, run the same
@@ -525,9 +530,9 @@ For an older execution without a state file, resume explicitly:
 
 ```bash
 python3 odysee_upload.py \
-    "/data/cpva-12-03-2026.mp4" \
-    --metadata "/data/cpva-12-03-2026.upload.json" \
-    --state-file "/data/cpva-12-03-2026.publish-state.json" \
+    "/data/tutorials-12-03-2026.mp4" \
+    --metadata "/data/tutorials-12-03-2026.upload.json" \
+    --state-file "/data/tutorials-12-03-2026.publish-state.json" \
     --resume-query-id QUERY_ID
 ```
 

@@ -1,7 +1,8 @@
 """Inspect and convert videos with ffprobe/ffmpeg.
 
-The business rule is simple: Odysee must receive only an MP4 that browsers can
-play (H.264 + AAC + ``yuv420p``). The module:
+Preparation accepts MP4 with H.264 (8-bit) or H.265/HEVC (8/10-bit),
+4:2:0 video and optional AAC audio. HEVC playback depends on the browser
+and device. The module:
 
 1. inspects streams with ``ffprobe``;
 2. reuses an already compatible MP4;
@@ -23,6 +24,7 @@ from typing import Any
 from .console import info
 from .constants import (
     BROWSER_AUDIO_CODECS,
+    BROWSER_HEVC_PIX_FMTS,
     BROWSER_PIX_FMTS,
     BROWSER_VIDEO_CODECS,
 )
@@ -39,7 +41,7 @@ def is_mp4_container(probe: dict[str, Any]) -> bool:
 
 
 def is_browser_compatible(probe: dict[str, Any], suffix: str) -> bool:
-    """Check whether a file can be played directly in a browser."""
+    """Check whether an MP4 meets the direct-upload codec policy."""
     video = probe.get("video") or {}
     audio = probe.get("audio")
     video_codec = str(video.get("codec_name") or "").lower()
@@ -50,7 +52,10 @@ def is_browser_compatible(probe: dict[str, Any], suffix: str) -> bool:
         return False
     if video_codec not in BROWSER_VIDEO_CODECS:
         return False
-    if pix_fmt and pix_fmt not in BROWSER_PIX_FMTS:
+    allowed_pix_fmts = (
+        BROWSER_HEVC_PIX_FMTS if video_codec == "hevc" else BROWSER_PIX_FMTS
+    )
+    if pix_fmt and pix_fmt not in allowed_pix_fmts:
         return False
     if audio is not None and audio_codec not in BROWSER_AUDIO_CODECS:
         return False
@@ -67,7 +72,10 @@ def can_remux(probe: dict[str, Any]) -> bool:
 
     if video_codec not in BROWSER_VIDEO_CODECS:
         return False
-    if pix_fmt and pix_fmt not in BROWSER_PIX_FMTS:
+    allowed_pix_fmts = (
+        BROWSER_HEVC_PIX_FMTS if video_codec == "hevc" else BROWSER_PIX_FMTS
+    )
+    if pix_fmt and pix_fmt not in allowed_pix_fmts:
         return False
     if audio is not None and audio_codec not in BROWSER_AUDIO_CODECS:
         return False
@@ -195,7 +203,7 @@ class MediaProbe:
 
 
 class Mp4Converter:
-    """Convert a source to browser-compatible MP4 by remuxing or transcoding."""
+    """Prepare MP4 with accepted codecs by remuxing or transcoding."""
 
     def __init__(self, ffmpeg: str, probe: MediaProbe) -> None:
         self.ffmpeg = ffmpeg
@@ -269,11 +277,11 @@ class Mp4Converter:
         if can_remux(probe):
             action = "remux"
             command = self._remux_command(source, temporary, probe)
-            info("  MP4 remux (copying H.264/AAC streams): %s" % output)
+            info("  MP4 remux (copying H.264 or H.265/HEVC + AAC streams): %s" % output)
         else:
             if not allow_transcode:
                 raise MediaError(
-                    "the video is not browser-compatible H.264/AAC and "
+                    "the video does not meet the MP4 H.264 or H.265/HEVC + AAC policy and "
                     "--no-transcode was requested: %s" % source
                 )
             action = "transcode"
@@ -333,7 +341,7 @@ class MediaPreparer:
 
         source_compatible = is_browser_compatible(probe, source.suffix)
         if source_compatible and paths_equal(source, output):
-            info("  Video already compatible MP4/H.264/AAC: %s" % source)
+            info("  Video already compatible MP4 (H.264 or H.265/HEVC + AAC): %s" % source)
             return MediaResult(source, "none", probe)
 
         if paths_equal(source, output):
@@ -361,7 +369,7 @@ class MediaPreparer:
         converted = self.probe.probe(output)
         if not is_browser_compatible(converted, output.suffix):
             raise MediaError(
-                "conversion did not produce a compatible H.264/AAC MP4: %s"
+                "conversion did not produce a compatible H.264 or H.265/HEVC + AAC MP4: %s"
                 % output
             )
         return MediaResult(output, action, converted)

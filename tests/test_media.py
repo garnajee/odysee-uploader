@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from odysee_uploader.errors import MediaError
 from odysee_uploader.media import (
@@ -19,15 +20,15 @@ from odysee_uploader.media import (
 )
 
 
-def compatible_probe() -> dict:
+def compatible_probe(codec: str = "h264", pix_fmt: str = "yuv420p") -> dict:
     return {
         "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
         "duration": "10.0",
         "size": 1000,
         "video": {
             "index": 0,
-            "codec_name": "h264",
-            "pix_fmt": "yuv420p",
+            "codec_name": codec,
+            "pix_fmt": pix_fmt,
             "width": 1280,
             "height": 720,
         },
@@ -46,22 +47,32 @@ class CompatibilityTests(unittest.TestCase):
         probe = compatible_probe()
         self.assertFalse(is_browser_compatible(probe, ".mkv"))
 
-    def test_hevc_and_ten_bit_are_rejected(self) -> None:
-        probe = compatible_probe()
-        probe["video"] = dict(probe["video"], codec_name="hevc")
+    def test_hevc_eight_and_ten_bit_are_accepted(self) -> None:
+        for pix_fmt in ("yuv420p", "yuvj420p", "yuv420p10le"):
+            with self.subTest(pix_fmt=pix_fmt):
+                probe = compatible_probe("hevc", pix_fmt)
+                self.assertTrue(is_browser_compatible(probe, ".mp4"))
+                self.assertTrue(can_remux(probe))
+
+    def test_h264_ten_bit_is_rejected(self) -> None:
+        probe = compatible_probe(pix_fmt="yuv420p10le")
         self.assertFalse(is_browser_compatible(probe, ".mp4"))
         self.assertFalse(can_remux(probe))
 
-        probe = compatible_probe()
-        probe["video"] = dict(probe["video"], pix_fmt="yuv420p10le")
-        self.assertFalse(is_browser_compatible(probe, ".mp4"))
-        self.assertFalse(can_remux(probe))
+    def test_hevc_incompatible_pixel_formats_are_rejected(self) -> None:
+        for pix_fmt in ("yuv420p12le", "yuv422p", "yuv444p"):
+            with self.subTest(pix_fmt=pix_fmt):
+                probe = compatible_probe("hevc", pix_fmt)
+                self.assertFalse(is_browser_compatible(probe, ".mp4"))
+                self.assertFalse(can_remux(probe))
 
     def test_incompatible_audio_is_rejected(self) -> None:
-        probe = compatible_probe()
-        probe["audio"] = {"index": 1, "codec_name": "mp3"}
-        self.assertFalse(is_browser_compatible(probe, ".mp4"))
-        self.assertFalse(can_remux(probe))
+        for codec in ("h264", "hevc"):
+            with self.subTest(codec=codec):
+                probe = compatible_probe(codec)
+                probe["audio"] = {"index": 1, "codec_name": "mp3"}
+                self.assertFalse(is_browser_compatible(probe, ".mp4"))
+                self.assertFalse(can_remux(probe))
 
     def test_video_without_audio_is_accepted(self) -> None:
         probe = compatible_probe()
@@ -262,6 +273,54 @@ class MediaPreparerTests(unittest.TestCase):
             )
             with self.assertRaises(MediaError):
                 preparer.prepare(source, root / "audio.mp4")
+
+    def test_hevc_mp4_is_reused_without_transcoding(self) -> None:
+        for pix_fmt in ("yuv420p", "yuv420p10le"):
+            with self.subTest(pix_fmt=pix_fmt), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "video.mp4"
+                source.write_bytes(b"video")
+                preparer = MediaPreparer(
+                    self.StubProbe({"video.mp4": compatible_probe("hevc", pix_fmt)}),
+                    self.FailingConverter(),
+                )
+                result = preparer.prepare(source, source, allow_transcode=False)
+
+                self.assertEqual(result.action, "none")
+                self.assertEqual(result.path, source)
+
+    def test_hevc_mkv_is_remuxed_and_validated_without_transcoding(self) -> None:
+        for pix_fmt in ("yuv420p", "yuv420p10le"):
+            with self.subTest(pix_fmt=pix_fmt), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "video.mkv"
+                output = Path(tmp) / "video.mp4"
+                source.write_bytes(b"video")
+                source_probe = compatible_probe("hevc", pix_fmt)
+                source_probe["format_name"] = "matroska,webm"
+                probe = self.StubProbe(
+                    {
+                        "video.mkv": source_probe,
+                        "video.mp4": compatible_probe("hevc", pix_fmt),
+                    }
+                )
+                preparer = MediaPreparer(probe, Mp4Converter("ffmpeg", probe))
+
+                def write_output(command, **kwargs):
+                    Path(command[-1]).write_bytes(b"remuxed video")
+
+                with patch(
+                    "odysee_uploader.media.subprocess.run", side_effect=write_output
+                ) as run:
+                    result = preparer.prepare(source, output, allow_transcode=False)
+
+                self.assertEqual(result.action, "remux")
+                self.assertEqual(result.probe["video"]["codec_name"], "hevc")
+                self.assertEqual(result.probe["video"]["pix_fmt"], pix_fmt)
+                self.assertEqual(output.read_bytes(), b"remuxed video")
+                self.assertEqual(probe.calls, [source, output])
+                run.assert_called_once()
+                command = run.call_args.args[0]
+                self.assertEqual(command[command.index("-c") + 1], "copy")
+                self.assertNotIn("libx264", command)
 
 
 if __name__ == "__main__":

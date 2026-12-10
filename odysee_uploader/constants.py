@@ -25,10 +25,12 @@ VIDEO_EXTENSIONS: tuple[str, ...] = (
     ".flv",
 )
 
-# Codecs and pixel formats accepted by browsers for direct playback.
-BROWSER_VIDEO_CODECS = frozenset({"h264"})
+# Codecs and pixel formats accepted by preparation for direct upload.
+# HEVC playback depends on the viewer's browser and device.
+BROWSER_VIDEO_CODECS = frozenset({"h264", "hevc"})
 BROWSER_AUDIO_CODECS = frozenset({"aac"})
 BROWSER_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
+BROWSER_HEVC_PIX_FMTS = BROWSER_PIX_FMTS | frozenset({"yuv420p10le"})
 
 DEFAULT_VIDEO_LANGUAGE = "en"
 
@@ -85,6 +87,7 @@ AUTH_CACHE_DIRECTORY = "odysee-tus-upload"
 __all__ = [
     "AUTH_CACHE_DIRECTORY",
     "BROWSER_AUDIO_CODECS",
+    "BROWSER_HEVC_PIX_FMTS",
     "BROWSER_PIX_FMTS",
     "BROWSER_VIDEO_CODECS",
     "CONFIG_FILENAMES",
